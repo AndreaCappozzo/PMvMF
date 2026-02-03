@@ -1,0 +1,315 @@
+#' Variational EM for Partial Membership von Mises-Fisher Distributions
+#'
+#' @description
+#' Fits a partial membership von Mises-Fisher model using Variational EM with
+#' ridge regularization.
+#' Each observation has a latent partial membership vector \eqn{\tau_i \in \Delta^{G-1}}
+#' drawn from a Dirichlet prior with hyperparameters \eqn{\alpha}. The observation-level
+#' canonical parameter is \eqn{\theta_i = \sum_g \tau_{ig} \theta_g}.
+#'
+#' The algorithm approximates the posterior \eqn{p(\tau_i | x_i, \Theta)} using a
+#' variational Dirichlet distribution \eqn{q_i(\tau_i) = \text{Dir}(\gamma_i)}, and
+#' maximizes the regularized Evidence Lower Bound (ELBO).
+#'
+#' @details
+#' The regularized ELBO for observation \eqn{i} is:
+#' \deqn{\mathcal{L}_i = E_{q_i}[\log p(x_i | \tau_i)] - KL(q_i || p(\tau_i | \alpha))
+#'       - \lambda/2 \sum_g ||\theta_g||^2}
+#'
+#' The ridge penalty on \eqn{||\theta_g||^2} is essential for avoiding degenerate
+#' solutions where concentration parameters \eqn{\kappa_g} grow unboundedly. The
+#' penalty coefficient \eqn{\lambda} (default 0.01) can be adjusted via
+#' \code{control_PMmovMF(lambda = ...)}.
+#'
+#' The expected log-likelihood uses a first-order (plug-in) or second-order
+#' (delta-method corrected) approximation for the intractable expectation of
+#' the log-normalizing constant.
+#'
+#' @param x Data matrix (n x d) where each row is a unit vector on the hypersphere
+#' @param G Number of mixture components (following mclust convention)
+#' @param control List of control parameters. See \code{\link{control_PMmovMF}} for details.
+#'   Default values are obtained by calling \code{control_PMmovMF()}. Key parameters:
+#'   \itemize{
+#'     \item{\code{alpha}}: Dirichlet prior hyperparameters
+#'     \item{\code{lambda}}: Ridge penalty coefficient (default 0.01)
+#'   }
+#' @param verbose Logical; if TRUE, print iteration details (default: FALSE)
+#' @return An object of class \code{pm_movMF} with components:
+#'   \item{parameters}{List containing:
+#'     \itemize{
+#'       \item{\code{mu}}: Mean directions (d x G matrix with named columns 1:G)
+#'       \item{\code{kappa}}: Concentration parameters (named vector of length G)
+#'       \item{\code{theta}}: Component canonical parameters (d x G matrix with named columns 1:G), where
+#'         \code{theta[,g] = kappa[g] * mu[,g]}
+#'     }}
+#'   \item{gamma}{Variational Dirichlet parameters (n x G matrix). The posterior
+#'     distribution for observation i is Dir(gamma[i,])}
+#'   \item{tau}{Expected membership weights matrix (n x G), where
+#'     \code{tau[i,g] = gamma[i,g] / sum(gamma[i,])}}
+#'   \item{theta_i}{Observation-level canonical parameters matrix (n x d),
+#'     where each row is theta_i = sum_g tau_ig * theta_g}
+#'   \item{elbo}{Final Evidence Lower Bound value (including ridge penalty)}
+#'   \item{bic}{Bayesian Information Criterion (higher is better, following mclust convention)}
+#'   \item{icl}{Integrated Completed Likelihood criterion (higher is better)}
+#'   \item{control}{List of control parameters used}
+#'   \item{n}{Number of observations}
+#'   \item{d}{Number of dimensions}
+#'   \item{G}{Number of components}
+#'   \item{iterations}{Number of VEM iterations performed}
+#'   \item{converged}{Logical indicating convergence}
+#'   \item{elbo_trace}{Vector of ELBO values at each iteration}
+#' @importFrom utils modifyList
+#' @importFrom stats runif optim
+#' @export
+#'
+#' @references
+#' Heller, K. A., Williamson, S., & Ghahramani, Z. (2008). Statistical models
+#' for partial membership. In Proceedings of the 25th International Conference
+#' on Machine Learning.
+#'
+#' Hornik, K., & Grün, B. (2014). movMF: An R package for fitting mixtures of
+#' von Mises-Fisher distributions. Journal of Statistical Software, 58(10), 1-31.
+#'
+#' @examples
+#' \dontrun{
+#' # Generate data from 2 vMF components
+#' library(movMF)
+#' set.seed(123)
+#' n <- 100
+#' d <- 3
+#' theta1 <- c(5, 0, 0)
+#' theta2 <- c(0, 5, 0)
+#' x1 <- rmovMF(n/2, theta1)
+#' x2 <- rmovMF(n/2, theta2)
+#' x <- rbind(x1, x2)
+#'
+#' # Fit partial membership model
+#' fit <- pm_movMF(x, G = 2)
+#' summary(fit)
+#' }
+pm_movMF <- function(
+  x,
+  G,
+  control = control_PMmovMF(),
+  verbose = FALSE
+) {
+  # Normalize data to ensure unit vectors
+  x <- x / sqrt(rowSums(x^2))
+
+  n <- nrow(x)
+  d <- ncol(x)
+
+  # Merge user-provided control parameters with defaults
+  control <- modifyList(control_PMmovMF(), control)
+
+  # Extract control parameters
+  maxiter <- control$maxiter
+  reltol <- control$reltol
+  kappa_method <- control$kappa_method
+  nstart <- control$nstart
+  gamma_maxiter <- control$gamma_maxiter
+  gamma_reltol <- control$gamma_reltol
+  delta_order <- control$delta_order
+  lambda <- control$lambda
+
+  # Set default alpha (Dirichlet prior hyperparameters) if not provided
+  alpha <- control$alpha
+  if (is.null(alpha)) {
+    alpha <- rep(1, G) # Uniform prior on simplex
+  }
+  if (length(alpha) != G) {
+    stop("Length of alpha must equal G")
+  }
+
+  # Get kappa solver
+  solve_kappa_obj <- movMF:::get_solve_kappa(kappa_method)
+  do_kappa <- solve_kappa_obj$do_kappa
+
+  # Set up initialization method
+  start_method <- control$start
+  if (is.null(start_method)) {
+    start_method <- "p"
+  }
+
+  # Order parameter for vMF
+
+  nu <- d / 2 - 1
+
+  # Run VEM with multiple random starts
+  best_result <- NULL
+  best_elbo <- -Inf
+
+  for (start_idx in seq_len(nstart)) {
+    if (verbose) {
+      cat(sprintf("\n=== Random start %d/%d ===\n", start_idx, nstart))
+    }
+
+    # Initialize parameters
+    init <- .initialize_params_vem(
+      x = x,
+      n = n,
+      d = d,
+      G = G,
+      alpha = alpha,
+      start = start_method,
+      control = control
+    )
+    theta <- init$theta
+    gamma <- init$gamma
+
+    # VEM iterations
+    elbo_old <- -Inf
+    converged <- FALSE
+    elbo_trace <- numeric(maxiter)
+
+    for (iter in seq_len(maxiter)) {
+      # E-step: Update variational parameters gamma_i for each observation
+      gamma <- .e_step(
+        x = x,
+        theta = theta,
+        gamma = gamma,
+        alpha = alpha,
+        nu = nu,
+        delta_order = delta_order,
+        control = control
+      )
+
+      # Compute expected membership weights: tau_bar_ig = gamma_ig / gamma_i0
+      gamma_sum <- rowSums(gamma)
+      tau_bar <- gamma / gamma_sum
+
+      # M-step: Update component parameters theta using expected weights
+      theta_result <- .m_step(
+        x = x,
+        tau_bar = tau_bar,
+        n = n,
+        d = d,
+        do_kappa = do_kappa,
+        lambda = lambda,
+        verbose = verbose
+      )
+
+      # Check for degenerate components
+      if (is.null(theta_result)) {
+        if (verbose) {
+          cat("Warning: Degenerate component detected\n")
+        }
+        break
+      }
+
+      mu <- theta_result$mu
+      kappa <- theta_result$kappa
+      theta <- mu * kappa
+
+      # Compute ELBO
+      elbo <- .compute_elbo(
+        x = x,
+        theta = theta,
+        gamma = gamma,
+        alpha = alpha,
+        nu = nu,
+        delta_order = delta_order,
+        lambda = lambda
+      )
+      elbo_trace[iter] <- elbo
+
+      # Check convergence
+      rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
+      if (rel_change < reltol) {
+        converged <- TRUE
+        if (verbose) {
+          cat(sprintf(
+            "Converged at iteration %d, ELBO = %.4f\n",
+            iter,
+            elbo
+          ))
+        }
+        break
+      }
+
+      if (verbose) {
+        cat(sprintf("Iteration %d: ELBO = %.4f\n", iter, elbo))
+      }
+
+      elbo_old <- elbo
+    }
+
+    # Trim elbo_trace to actual number of iterations
+    elbo_trace <- elbo_trace[seq_len(iter)]
+
+    # Store result if it's the best so far
+    if (!is.na(elbo) && elbo > best_elbo) {
+      best_elbo <- elbo
+
+      # Transpose mu to be d x G (following mclust convention)
+      mu_transposed <- t(mu)
+      theta_transposed <- t(theta)
+
+      # Add names to components
+      component_names <- seq_len(G)
+      colnames(mu_transposed) <- component_names
+      colnames(theta_transposed) <- component_names
+      names(kappa) <- component_names
+      colnames(gamma) <- component_names
+
+      # Compute expected membership weights
+      gamma_sum <- rowSums(gamma)
+      tau <- gamma / gamma_sum
+      colnames(tau) <- component_names
+
+      # Compute observation-level canonical parameters theta_i
+      # theta_i = sum_g tau_bar_ig * theta_g (n x d matrix)
+      theta_i <- tau %*% theta
+
+      # Compute BIC and ICL
+      # Number of parameters: G * d (canonical parameters for components)
+      npar <- G * d
+
+      # Compute expected log-likelihood (without KL divergence or ridge penalty)
+      # This is the proper quantity for BIC computation
+      expected_loglik <- compute_expected_loglik_cpp(
+        x = x,
+        theta = theta,
+        gamma = gamma,
+        nu = nu,
+        delta_order = as.integer(delta_order)
+      )
+
+      # BIC = 2 * loglik - npar * log(n) (higher is better, following mclust convention)
+      bic <- 2 * expected_loglik - npar * log(n)
+
+      # ICL: Use entropy of expected tau for classification uncertainty
+      entropy <- sum(tau * log(tau + 1e-300), na.rm = TRUE)
+      icl <- bic + 2 * entropy
+
+      best_result <- list(
+        parameters = list(
+          mu = mu_transposed,
+          kappa = kappa,
+          theta = theta_transposed
+        ),
+        gamma = gamma,
+        tau = tau,
+        theta_i = theta_i,
+        elbo = elbo,
+        bic = bic,
+        icl = icl,
+        control = control,
+        n = n,
+        d = d,
+        G = G,
+        iterations = iter,
+        converged = converged,
+        elbo_trace = elbo_trace
+      )
+    }
+  }
+
+  if (verbose) {
+    cat(sprintf("\n=== Best result ===\n"))
+    cat(sprintf("Final ELBO: %.4f\n", best_result$elbo))
+  }
+
+  class(best_result) <- "pm_movMF"
+  return(best_result)
+}

@@ -1,11 +1,34 @@
 Package: PMvMF
-Title: What the Package Does (One Line, Title Case)
-Version: 0.0.0.9000
-Authors@R: 
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
-Description: What the package does (one paragraph).
-License: `use_mit_license()`, `use_gpl3_license()` or friends to pick a
-    license
+Title: Partial Membership von Mises-Fisher Models via Variational EM
+Version: 0.1.0
+Authors@R: c(
+    person("Andrea", "Cappozzo", , "andrea.cappozzo@polimi.it", role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0001-8313-9289")),
+    person("Brendan", "Murphy", role = "aut"),
+    person("Luca", "Scrucca", role = "aut")
+  )
+Description: Fits partial membership von Mises-Fisher models for directional
+    data on the unit hypersphere using Variational Expectation-Maximization.
+    Unlike standard mixture models with hard assignments, partial membership
+    models allow each observation to have membership weights across all
+    components, representing mixed characteristics. The package implements
+    both first-order (plug-in) and second-order (delta-method corrected)
+    approximations for the variational inference.
+License: GPL (>= 3)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
+Imports:
+    Rcpp (>= 1.0.0),
+    clue,
+    movMF,
+    skmeans,
+    stats,
+    utils
+LinkingTo:
+    Rcpp,
+    RcppArmadillo
+Suggests:
+    testthat (>= 3.0.0),
+    MCMCpack
+Config/testthat/edition: 3
