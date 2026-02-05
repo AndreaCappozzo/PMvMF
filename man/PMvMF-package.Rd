@@ -45,12 +45,12 @@ von Mises-Fisher distributions. Journal of Statistical Software.
 }
 
 \author{
-\strong{Maintainer}: Andrea Cappozzo \email{andrea.cappozzo@polimi.it} (\href{https://orcid.org/0000-0001-8313-9289}{ORCID})
+\strong{Maintainer}: Andrea Cappozzo \email{andrea.cappozzo@unicatt.it} (\href{https://orcid.org/0000-0001-9348-710X}{ORCID})
 
 Authors:
 \itemize{
-  \item Brendan Murphy
-  \item Luca Scrucca
+  \item Brendan Murphy (\href{https://orcid.org/0000-0002-5668-7046}{ORCID})
+  \item Luca Scrucca (\href{https://orcid.org/0000-0003-3826-0484}{ORCID})
 }
 
 }

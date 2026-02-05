@@ -482,6 +482,58 @@
   matrix(opt_result$par, nrow = G, ncol = d, byrow = TRUE)
 }
 
+#' Compute expected log-likelihood only (R reference)
+#'
+#' @description
+#' Pure R implementation matching \code{compute_expected_loglik_cpp}.
+#' Computes only the expected log-likelihood portion of the ELBO,
+#' without the KL divergence or ridge penalty terms.
+#'
+#' @param x Data matrix (n x d)
+#' @param theta Component canonical parameters (G x d)
+#' @param gamma Variational Dirichlet parameters (n x G)
+#' @param nu Order parameter (d/2 - 1)
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @return Expected log-likelihood value
+#' @keywords internal
+.compute_expected_loglik_R <- function(
+  x,
+  theta,
+  gamma,
+  nu,
+  delta_order
+) {
+  n <- nrow(x)
+
+  loglik <- 0
+
+  for (i in seq_len(n)) {
+    x_i <- x[i, ]
+    gamma_i <- gamma[i, ]
+    gamma0 <- sum(gamma_i)
+
+    # Expected tau
+    tau_bar <- gamma_i / gamma0
+
+    # theta_bar and kappa_bar
+    theta_bar <- as.numeric(crossprod(theta, tau_bar))
+    kappa_bar <- sqrt(sum(theta_bar^2))
+
+    # Expected log-likelihood (first-order)
+    ll_term <- sum(theta_bar * x_i) - .lH_R(kappa_bar, nu)
+
+    # Second-order correction
+    if (delta_order == 2 && kappa_bar > 1e-10) {
+      correction <- .delta_correction_R(theta, theta_bar, gamma_i, nu)
+      ll_term <- ll_term - correction
+    }
+
+    loglik <- loglik + ll_term
+  }
+
+  loglik
+}
+
 #' Compute the full ELBO (R reference)
 #'
 #' @description

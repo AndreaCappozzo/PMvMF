@@ -17,7 +17,7 @@
 List with components:
 \item{gamma}{Variational Dirichlet parameters (n x G matrix)}
 \item{tau}{Expected membership weights matrix (n x G), where
-tau\link{i,g} = gamma\link{i,g} / sum(gamma\link{i,})}
+\code{tau[i,g] = gamma[i,g] / sum(gamma[i,])}}
 \item{theta_i}{Observation-level canonical parameters matrix (n x d)}
 }
 \description{

@@ -2,18 +2,16 @@ Package: PMvMF
 Title: Partial Membership von Mises-Fisher Models via Variational EM
 Version: 0.1.0
 Authors@R: c(
-    person("Andrea", "Cappozzo", , "andrea.cappozzo@polimi.it", role = c("aut", "cre"),
-           comment = c(ORCID = "0000-0001-8313-9289")),
-    person("Brendan", "Murphy", role = "aut"),
-    person("Luca", "Scrucca", role = "aut")
-  )
+    person("Andrea", "Cappozzo", email = "andrea.cappozzo@unicatt.it", role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0001-9348-710X")),
+    person("Brendan", "Murphy", role = "aut", comment = c(ORCID = "0000-0002-5668-7046")),
+    person("Luca", "Scrucca", role = "aut", comment = c(ORCID = "0000-0003-3826-0484")))
 Description: Fits partial membership von Mises-Fisher models for directional
     data on the unit hypersphere using Variational Expectation-Maximization.
     Unlike standard mixture models with hard assignments, partial membership
     models allow each observation to have membership weights across all
     components, representing mixed characteristics. The package implements
-    both first-order (plug-in) and second-order (delta-method corrected)
-    approximations for the variational inference.
+    first-order (plug-in) approximations for variational inference with ridge regularization.
 License: GPL (>= 3)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

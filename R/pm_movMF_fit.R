@@ -43,11 +43,11 @@
 #'         \code{theta[,g] = kappa[g] * mu[,g]}
 #'     }}
 #'   \item{gamma}{Variational Dirichlet parameters (n x G matrix). The posterior
-#'     distribution for observation i is Dir(gamma[i,])}
+#'     distribution for observation \eqn{i} is \eqn{\text{Dir}(\gamma_i)}}
 #'   \item{tau}{Expected membership weights matrix (n x G), where
 #'     \code{tau[i,g] = gamma[i,g] / sum(gamma[i,])}}
 #'   \item{theta_i}{Observation-level canonical parameters matrix (n x d),
-#'     where each row is theta_i = sum_g tau_ig * theta_g}
+#'     where each row is the weighted sum of component parameters}
 #'   \item{elbo}{Final Evidence Lower Bound value (including ridge penalty)}
 #'   \item{bic}{Bayesian Information Criterion (higher is better, following mclust convention)}
 #'   \item{icl}{Integrated Completed Likelihood criterion (higher is better)}
