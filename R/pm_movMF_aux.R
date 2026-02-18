@@ -238,27 +238,3 @@
     lambda = lambda
   ))
 }
-
-#' Compute second-order delta-method correction for expected log-normalizer
-#'
-#' @description
-#' Computes the trace correction term:
-#' \deqn{\frac{1}{2} tr(\nabla^2 f(\bar{\tau}) Cov_q(\tau))}
-#'
-#' where f(tau) = log H(||theta(tau)||).
-#'
-#' @param theta Component canonical parameters (G x d)
-#' @param theta_bar Expected blended parameter (length d)
-#' @param gamma Variational Dirichlet parameters (length G)
-#' @param nu Order parameter (d/2 - 1)
-#' @return Correction term (scalar, non-negative)
-#' @keywords internal
-.delta_correction <- function(theta, theta_bar, gamma, nu) {
-  # Use C++ implementation for efficiency
-  return(delta_correction_cpp(
-    theta = theta,
-    theta_bar = theta_bar,
-    gamma = gamma,
-    nu = nu
-  ))
-}

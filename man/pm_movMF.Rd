@@ -15,7 +15,7 @@ pm_movMF(x, G, control = control_PMmovMF(), verbose = FALSE)
 Default values are obtained by calling \code{control_PMmovMF()}. Key parameters:
 \itemize{
 \item{\code{alpha}}: Dirichlet prior hyperparameters
-\item{\code{lambda}}: Ridge penalty coefficient (default 0.01)
+\item{\code{lambda}}: Ridge penalty coefficient (default 0.1)
 }}
 
 \item{verbose}{Logical; if TRUE, print iteration details (default: FALSE)}
@@ -28,6 +28,7 @@ An object of class \code{pm_movMF} with components:
 \item{\code{kappa}}: Concentration parameters (named vector of length G)
 \item{\code{theta}}: Component canonical parameters (d x G matrix with named columns 1:G), where
 \code{theta[,g] = kappa[g] * mu[,g]}
+\item{\code{alpha}}: Dirichlet prior hyperparameters used for fitting (vector of length G)
 }}
 \item{gamma}{Variational Dirichlet parameters (n x G matrix). The posterior
 distribution for observation \eqn{i} is \eqn{\text{Dir}(\gamma_i)}}
@@ -35,8 +36,15 @@ distribution for observation \eqn{i} is \eqn{\text{Dir}(\gamma_i)}}
 \code{tau[i,g] = gamma[i,g] / sum(gamma[i,])}}
 \item{theta_i}{Observation-level canonical parameters matrix (n x d),
 where each row is the weighted sum of component parameters}
-\item{elbo}{Final Evidence Lower Bound value (including ridge penalty)}
-\item{bic}{Bayesian Information Criterion (higher is better, following mclust convention)}
+\item{elbo}{Final regularized ELBO (the quantity maximized by VEM),
+equal to \code{elbo_unpenalized - penalty}}
+\item{elbo_unpenalized}{Final unpenalized ELBO, i.e.
+\eqn{\sum_i [E_q[\log p(x_i|\tau_i)] - KL(q_i \| p(\tau_i|\alpha))]}.
+This is the quantity used for BIC computation.}
+\item{penalty}{Ridge penalty term \eqn{\lambda/2 \sum_g ||\theta_g||^2}}
+\item{bic}{Bayesian Information Criterion computed as \eqn{2 \mathcal{L}_{ELBO} - p \log n},
+where \eqn{\mathcal{L}_{ELBO}} is the \strong{unpenalized} ELBO. Higher is better,
+following the mclust sign convention.}
 \item{icl}{Integrated Completed Likelihood criterion (higher is better)}
 \item{control}{List of control parameters used}
 \item{n}{Number of observations}
@@ -44,7 +52,8 @@ where each row is the weighted sum of component parameters}
 \item{G}{Number of components}
 \item{iterations}{Number of VEM iterations performed}
 \item{converged}{Logical indicating convergence}
-\item{elbo_trace}{Vector of ELBO values at each iteration}
+\item{elbo_trace}{Vector of regularized ELBO values at each iteration
+(the objective monitored for convergence)}
 }
 \description{
 Fits a partial membership von Mises-Fisher model using Variational EM with
@@ -64,7 +73,7 @@ The regularized ELBO for observation \eqn{i} is:
 
 The ridge penalty on \eqn{||\theta_g||^2} is essential for avoiding degenerate
 solutions where concentration parameters \eqn{\kappa_g} grow unboundedly. The
-penalty coefficient \eqn{\lambda} (default 0.01) can be adjusted via
+penalty coefficient \eqn{\lambda} (default 0.1) can be adjusted via
 \code{control_PMmovMF(lambda = ...)}.
 
 The expected log-likelihood uses a first-order (plug-in) or second-order

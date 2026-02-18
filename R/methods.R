@@ -1,13 +1,3 @@
-#' Map observations to components based on posterior probabilities
-#'
-#' @param z Posterior probability matrix (n x G)
-#' @return Vector of component assignments (1:G)
-#' @keywords internal
-map_classification <- function(z) {
-  classification <- apply(z, 1, which.max)
-  return(classification)
-}
-
 #' Predict method for pm_movMF objects
 #'
 #' @description
@@ -37,11 +27,18 @@ predict.pm_movMF <- function(object, newdata, ...) {
     # Extract parameters
     mu_internal <- t(object$parameters$mu)
     theta <- mu_internal * object$parameters$kappa
-    alpha <- object$parameters$alpha
     d <- object$d
     G <- object$G
     n_new <- nrow(newdata)
     nu <- d / 2 - 1
+
+    # Retrieve Dirichlet prior hyperparameters
+    alpha <- object$parameters$alpha
+    if (is.null(alpha)) {
+      # Fallback: check control or use uniform prior
+      alpha <- object$control$alpha
+      if (is.null(alpha)) alpha <- rep(1, G)
+    }
 
     # Initialize gamma from the prior
     gamma <- matrix(
@@ -96,10 +93,11 @@ print.pm_movMF <- function(x, ...) {
   cat("Estimation method: Variational EM\n")
 
   # Print Dirichlet prior info
-  if (!is.null(x$parameters$alpha)) {
+  alpha <- x$parameters$alpha
+  if (!is.null(alpha)) {
     cat(sprintf(
       "Dirichlet prior (alpha): %s\n",
-      paste(round(x$parameters$alpha, 2), collapse = ", ")
+      paste(round(alpha, 2), collapse = ", ")
     ))
   }
 
@@ -138,9 +136,12 @@ summary.pm_movMF <- function(object, ...) {
     d = object$d,
     G = object$G,
     elbo = object$elbo,
+    elbo_unpenalized = object$elbo_unpenalized,
+    penalty = object$penalty,
     bic = object$bic,
     icl = object$icl,
     alpha = object$parameters$alpha,
+    lambda = object$control$lambda,
     mu = object$parameters$mu,
     kappa = object$parameters$kappa,
     classification = classification,
@@ -174,7 +175,13 @@ print.summary.pm_movMF <- function(x, digits = getOption("digits"), ...) {
   cat("\n")
 
   cat(sprintf("Delta-method order: %d\n", x$delta_order))
-  cat(sprintf("ELBO: %.4f\n", x$elbo))
+  cat(sprintf(
+    "Ridge penalty (lambda): %s\n",
+    if (!is.null(x$lambda)) format(x$lambda) else "N/A"
+  ))
+  cat(sprintf("ELBO (regularized):  %.4f\n", x$elbo))
+  cat(sprintf("  ELBO (unpenalized): %.4f\n", x$elbo_unpenalized))
+  cat(sprintf("  Penalty:            %.4f\n", x$penalty))
   cat(sprintf("BIC: %.4f\n", x$bic))
   cat(sprintf("ICL: %.4f\n", x$icl))
   cat(sprintf("Converged: %s (iterations: %d)\n\n", x$converged, x$iterations))
@@ -233,6 +240,7 @@ logLik.pm_movMF <- function(object, ...) {
 #'   \item{mode}{Matrix of posterior modes (n x G), NA if alpha < 1}
 #'   \item{lower}{Matrix of lower credible bounds (n x G)}
 #'   \item{upper}{Matrix of upper credible bounds (n x G)}
+#' @importFrom stats qbeta sd
 #' @export
 posterior_summary <- function(object, prob = 0.95) {
   if (!inherits(object, "pm_movMF")) {
