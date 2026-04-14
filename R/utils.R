@@ -9,7 +9,7 @@
 #' @param maxiter Integer. Maximum number of VEM iterations. Default is 100.
 #' @param reltol Numeric. Relative tolerance for ELBO convergence. The algorithm
 #'   stops when the relative change in the ELBO is smaller than \code{reltol}.
-#'   Default is \code{sqrt(.Machine$double.eps)}.
+#'   Default is \code{1e-05}.
 #' @param kappa_method Character. Method for computing the concentration parameter
 #'   kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
 #'   for available methods.
@@ -17,9 +17,17 @@
 #'   solution (highest ELBO) across all starts is returned. Default is 10.
 #' @param start Character or matrix. Initialization method for the algorithm:
 #'   \describe{
-#'     \item{\code{"p"}}{Partition-based initialization (default)}
-#'     \item{\code{"s"} or \code{"S"}}{Seeds-based initialization}
-#'     \item{\code{"i"}}{Random class IDs initialization}
+#'     \item{\code{"p"}}{Random partition-based initialization (default). Selects
+#'       \code{G} random observations as prototypes. Stochastic — benefits from
+#'       multiple random starts (\code{nstart > 1}).}
+#'     \item{\code{"s"}}{Seeds-based initialization via maxmin-distance greedy
+#'       algorithm from a random starting point. Stochastic — benefits from
+#'       multiple random starts.}
+#'     \item{\code{"S"}}{Seeds-based initialization via maxmin-distance greedy
+#'       algorithm from the data centroid. \strong{Deterministic} —
+#'       \code{nstart > 1} produces identical initializations (a warning is
+#'       issued). Use with \code{nstart = 1} or prefer \code{"p"}/\code{"s"}.}
+#'     \item{\code{"i"}}{Random class IDs initialization. Stochastic.}
 #'     \item{matrix}{User-provided matrix of initial membership weights}
 #'     \item{vector}{User-provided vector of initial class IDs}
 #'   }
@@ -104,7 +112,7 @@
 #' control_PMmovMF(delta_order = 2)
 control_PMmovMF <- function(
   maxiter = 100L,
-  reltol = sqrt(.Machine$double.eps),
+  reltol = 1e-05,
   kappa_method = "Newton_Fourier",
   nstart = 10L,
   start = "p",

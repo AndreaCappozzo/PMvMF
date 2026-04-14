@@ -25,8 +25,10 @@
 
 \item{alpha}{Dirichlet prior hyperparameters (length G)}
 
-\item{start}{Initialization method: "p" (partition-based), "s"/"S" (seeds),
-or "i" (random ids)}
+\item{start}{Initialization method: \code{"p"} (random partition),
+\code{"s"} (maxmin greedy from random seed), \code{"S"} (maxmin greedy
+from data centroid; deterministic), or \code{"i"} (random class IDs).
+Can also be a matrix of soft membership weights or a vector of class IDs.}
 
 \item{control}{List of control parameters}
 }
@@ -38,5 +40,26 @@ List with:
 \description{
 Initializes the component parameters (theta) and variational Dirichlet
 parameters (gamma) for the VEM algorithm.
+}
+\details{
+\strong{Variational parameters.} The initial \eqn{\gamma_i} are set to
+\eqn{\alpha + P_i}, where \eqn{P_i} is the soft membership vector from
+spherical k-means (or a hard one-hot vector for random ID initialization).
+This incorporates clustering information into the variational posterior
+from the start, rather than the uninformative \eqn{\gamma_i = \alpha}.
+
+\strong{Component parameters.} The initial \eqn{\theta_g} are computed via the
+\strong{component-wise weighted MLE} for a standard mixture of vMF distributions,
+treating the soft memberships \eqn{\bar{\tau}} as fixed weights. This is a
+deliberate approximation: in the partial membership model, the M-step
+updates are coupled across components through the blended log-normalizer
+\eqn{\log H(\|\bar{\theta}_i\|)} where
+\eqn{\bar{\theta}_i = \sum_g \bar{\tau}_{ig} \theta_g}. However, when the
+initial memberships are near-hard (as they typically are from spherical
+k-means), the PM-vMF objective approximately decomposes by component,
+making the weighted MLE a good starting point. The ridge penalty is also
+omitted at initialization; both the coupling and the penalty are correctly
+handled from the first VEM iteration onward via the joint BFGS optimizer
+in \code{.m_step()}.
 }
 \keyword{internal}

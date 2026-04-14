@@ -140,6 +140,17 @@ pm_movMF <- function(
     start_method <- "p"
   }
 
+  # Warn if deterministic initialization is used with multiple starts
+  if (is.character(start_method) && start_method == "S" && nstart > 1) {
+    warning(
+      'start = "S" is deterministic: all ',
+      nstart,
+      ' random starts will produce identical initializations. ',
+      'Consider start = "p" or start = "s" for multiple starts, ',
+      'or set nstart = 1.'
+    )
+  }
+
   # Order parameter for vMF
 
   nu <- d / 2 - 1
@@ -223,7 +234,9 @@ pm_movMF <- function(
       elbo_trace[iter] <- elbo
 
       # Check convergence
-      rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
+      # rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
+      rel_change = abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
+
       if (rel_change < reltol) {
         converged <- TRUE
         if (verbose) {
@@ -316,7 +329,20 @@ pm_movMF <- function(
       # BIC = 2 * loglik - npar * log(n) (higher is better, following mclust convention)
       bic <- 2 * elbo_unpenalized - npar * log(n)
 
-      # ICL: Use entropy of expected tau for classification uncertainty
+      # ICL adapted for the partial membership setting.
+      # In standard mixture models (mclust; Biernacki et al. 2000), the
+      # ICL uses a MAP-based entropy: sum_i log(z[i, argmax_g z[i,g]]).
+      # This is appropriate when the generative model assumes hard cluster
+      # assignment and z_ig reflects uncertainty about which single cluster
+      # observation i belongs to.
+      #
+      # In the partial membership model, tau_i ~ Dir(alpha) is genuinely
+      # soft: each observation has fractional membership across components.
+      # There is no single "true" cluster. The soft (Shannon) entropy
+      # sum_i sum_g tau_ig * log(tau_ig) is the natural analogue, measuring
+      # how diffuse the estimated memberships are. It penalizes models with
+      # poor discrimination between components and reduces to the MAP-based
+      # version when memberships concentrate on a single component.
       entropy <- sum(tau * log(tau + 1e-300), na.rm = TRUE)
       icl <- bic + 2 * entropy
 
