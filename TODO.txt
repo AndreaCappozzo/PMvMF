@@ -1,3 +1,4 @@
 - [DONE] fix summary and check all the methods
 - [DONE] Review whether to keep exported utility functions: canonical_to_mean, mu_update, kappa_update — removed from package (unused internally)
 - Implement analytical gradient for second-order correction if needed in gamma_gradient_cpp
+- Use emEM type of initialization

@@ -49,3 +49,5 @@ po/*~
 rsconnect/
 .Rproj.user
 .positai
+
+**/.DS_Store
