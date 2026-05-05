@@ -25,6 +25,6 @@ compute_elbo_cpp(x, theta, gamma, alpha, nu, delta_order, lambda = 0)
 ELBO value
 }
 \description{
-ELBO = sum_i [E_q\link{log p(x_i | tau_i)} - KL(q_i || p(tau_i | alpha))]
+ELBO = sum_i (E_q(log p(x_i | tau_i)) - KL(q_i || p(tau_i | alpha)))
 - (lambda/2) * sum_g ||theta_g||^2
 }

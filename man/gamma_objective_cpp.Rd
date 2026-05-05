@@ -24,5 +24,5 @@ Negative ELBO contribution (scalar)
 }
 \description{
 Computes the negative ELBO contribution for observation i:
--\link{theta_bar' x_i - log H(||theta_bar||) - correction - KL(gamma || alpha)}
+-(theta_bar' x_i - log H(||theta_bar||) - correction - KL(gamma || alpha))
 }

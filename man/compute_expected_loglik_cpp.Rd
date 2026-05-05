@@ -25,6 +25,6 @@ This computes only the expected log-likelihood portion of the ELBO,
 without the KL divergence or ridge penalty terms.
 }
 \details{
-Expected LL = sum_i [E_q\link{log p(x_i | tau_i)}]
-= sum_i \link{theta_bar_i' x_i - log H(||theta_bar_i||) - correction}
+Expected LL = sum_i (E_q(log p(x_i | tau_i)))
+= sum_i (theta_bar_i' x_i - log H(||theta_bar_i||) - correction)
 }
