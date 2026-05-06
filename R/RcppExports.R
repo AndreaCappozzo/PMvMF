@@ -3,25 +3,27 @@
 
 #' Compute log of the normalizing constant H(kappa) for vMF
 #'
-#' This computes log(0F1(nu+1; kappa^2/4)), matching the convention used by movMF:::lH.
-#' The relationship to the Bessel function is:
-#' 0F1(nu+1; kappa^2/4) = Gamma(nu+1) * (2/kappa)^nu * I_nu(kappa)
+#' Mirrors movMF:::lH: uses an asymptotic series for 0F1 when the result is
+#' large, falling back to the direct Bessel evaluation when safe. Avoids
+#' Bessel underflow for large nu (high-dimensional data).
 #'
-#' This uses the scaled Bessel function for numerical stability.
 #' @param kappa Concentration parameter
 #' @param nu Order parameter (d/2 - 1)
-#' @return log H(kappa) matching movMF:::lH convention
+#' @return log H(kappa)
 lH_cpp <- function(kappa, nu) {
     .Call(`_PMvMF_lH_cpp`, kappa, nu)
 }
 
-#' Compute A_p(kappa) = I_{nu+1}(kappa) / I_nu(kappa)
+#' Compute A_p(kappa) = d/d(kappa) log H(kappa) = I_{nu+1}(kappa) / I_nu(kappa)
 #'
-#' This is the mean resultant length function, the derivative of log H w.r.t. kappa.
-#' Also known as A'(kappa) in the VEM derivation.
+#' Uses the Perron continued fraction (PCF) mirroring movMF:::A (method="PCF").
+#' The CF is:  A_p = kappa / (p + kappa^2/(p+2 + kappa^2/(p+4 + ...)))
+#' evaluated with Lentz's algorithm. Converges for all (kappa, nu) without
+#' any Bessel function call.
+#'
 #' @param kappa Concentration parameter
 #' @param nu Order parameter (d/2 - 1)
-#' @return A_p(kappa)
+#' @return A_p(kappa) in [0, 1)
 A_p_cpp <- function(kappa, nu) {
     .Call(`_PMvMF_A_p_cpp`, kappa, nu)
 }

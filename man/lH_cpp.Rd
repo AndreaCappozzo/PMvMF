@@ -12,13 +12,10 @@ lH_cpp(kappa, nu)
 \item{nu}{Order parameter (d/2 - 1)}
 }
 \value{
-log H(kappa) matching movMF:::lH convention
+log H(kappa)
 }
 \description{
-This computes log(0F1(nu+1; kappa^2/4)), matching the convention used by movMF:::lH.
-The relationship to the Bessel function is:
-0F1(nu+1; kappa^2/4) = Gamma(nu+1) * (2/kappa)^nu * I_nu(kappa)
-}
-\details{
-This uses the scaled Bessel function for numerical stability.
+Mirrors movMF:::lH: uses an asymptotic series for 0F1 when the result is
+large, falling back to the direct Bessel evaluation when safe. Avoids
+Bessel underflow for large nu (high-dimensional data).
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/RcppExports.R
 \name{A_p_cpp}
 \alias{A_p_cpp}
-\title{Compute A_p(kappa) = I_{nu+1}(kappa) / I_nu(kappa)}
+\title{Compute A_p(kappa) = d/d(kappa) log H(kappa) = I_{nu+1}(kappa) / I_nu(kappa)}
 \usage{
 A_p_cpp(kappa, nu)
 }
@@ -12,9 +12,11 @@ A_p_cpp(kappa, nu)
 \item{nu}{Order parameter (d/2 - 1)}
 }
 \value{
-A_p(kappa)
+A_p(kappa) in [0, 1)
 }
 \description{
-This is the mean resultant length function, the derivative of log H w.r.t. kappa.
-Also known as A'(kappa) in the VEM derivation.
+Uses the Perron continued fraction (PCF) mirroring movMF:::A (method="PCF").
+The CF is:  A_p = kappa / (p + kappa^2/(p+2 + kappa^2/(p+4 + ...)))
+evaluated with Lentz's algorithm. Converges for all (kappa, nu) without
+any Bessel function call.
 }

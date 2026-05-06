@@ -10,55 +10,141 @@ double lH_cpp(double kappa, double nu);
 double A_p_cpp(double kappa, double nu);
 double A_p_prime_cpp(double kappa, double nu);
 
-//' Compute log of the normalizing constant H(kappa) for vMF
-//'
-//' This computes log(0F1(nu+1; kappa^2/4)), matching the convention used by movMF:::lH.
-//' The relationship to the Bessel function is:
-//' 0F1(nu+1; kappa^2/4) = Gamma(nu+1) * (2/kappa)^nu * I_nu(kappa)
-//'
-//' This uses the scaled Bessel function for numerical stability.
-//' @param kappa Concentration parameter
-//' @param nu Order parameter (d/2 - 1)
-//' @return log H(kappa) matching movMF:::lH convention
-// [[Rcpp::export]]
-double lH_cpp(double kappa, double nu) {
-  if (kappa < 1e-10) {
-    // For kappa -> 0, 0F1(nu+1; 0) = 1, so log(0F1) = 0
-    return 0.0;
+// ---------------------------------------------------------------------------
+// Robust lH and A_p implementations mirroring movMF:::lH and movMF:::A
+//
+// movMF uses an asymptotic series for 0F1 that is stable for all (kappa, nu).
+// We replicate that logic here so we never touch R::bessel_i() for large nu.
+// ---------------------------------------------------------------------------
+
+// S(kappa, alpha, beta) helper used in lH_asymptotic
+// = sqrt(kappa^2 + beta^2) - beta - alpha * log((alpha + sqrt(kappa^2+beta^2)) / (alpha+beta))
+// Used from movMF:::S (the safe asymptotic branch)
+static double S_cpp(double kappa, double alpha, double beta) {
+  double u = std::sqrt(kappa * kappa + beta * beta);
+  double ab = alpha + beta;
+  if (alpha == 0.0) {
+    return u - beta;
   }
-
-  // Use scaled Bessel function: besselI(x, nu, scaled=TRUE) = exp(-|x|) * I_nu(x)
-  // So I_nu(kappa) = exp(kappa) * besselI_scaled(kappa, nu)
-  // log I_nu(kappa) = kappa + log(besselI_scaled(kappa, nu))
-  double log_bessel_scaled = std::log(R::bessel_i(kappa, nu, 2)); // 2 = exponentially scaled
-  double log_bessel = kappa + log_bessel_scaled;
-
-  // log(0F1(nu+1; kappa^2/4)) = lgamma(nu+1) + nu*log(2) - nu*log(kappa) + log(I_nu(kappa))
-  return std::lgamma(nu + 1.0) + nu * std::log(2.0) - nu * std::log(kappa) + log_bessel;
+  return u - beta - alpha * std::log((alpha + u) / ab);
 }
 
-//' Compute A_p(kappa) = I_{nu+1}(kappa) / I_nu(kappa)
+// lH_asymptotic: replicates movMF:::lH_asymptotic for scalar (kappa, nu)
+// Returns the asymptotic approximation to log(0F1(nu+1; kappa^2/4))
+static double lH_asymptotic_cpp(double kappa, double nu) {
+  if (kappa <= 0.0) return 0.0;
+
+  if (nu <= 0.0) {
+    // nu == 0: lH = kappa - log(2*pi*kappa)/2  (movMF branch ipk & !ipn)
+    return kappa - 0.5 * std::log(2.0 * M_PI * kappa);
+  }
+
+  // beta_SS(nu) = sqrt((nu + 0.5) * (nu + 1.5))
+  double beta = std::sqrt((nu + 0.5) * (nu + 1.5));
+
+  // kappa_L = min(kappa, sqrt((3*nu + 5.5) * (nu + 1.5)))
+  double kappa_L = std::min(kappa, std::sqrt((3.0 * nu + 5.5) * (nu + 1.5)));
+
+  // lH_asymptotic = S(kappa, nu+0.5, beta) + (S(kappa_L, nu, nu+2) - S(kappa_L, nu+0.5, beta))
+  return S_cpp(kappa, nu + 0.5, beta)
+       + S_cpp(kappa_L, nu, nu + 2.0)
+       - S_cpp(kappa_L, nu + 0.5, beta);
+}
+
+//' Compute log of the normalizing constant H(kappa) for vMF
 //'
-//' This is the mean resultant length function, the derivative of log H w.r.t. kappa.
-//' Also known as A'(kappa) in the VEM derivation.
+//' Mirrors movMF:::lH: uses an asymptotic series for 0F1 when the result is
+//' large, falling back to the direct Bessel evaluation when safe. Avoids
+//' Bessel underflow for large nu (high-dimensional data).
+//'
 //' @param kappa Concentration parameter
 //' @param nu Order parameter (d/2 - 1)
-//' @return A_p(kappa)
+//' @return log H(kappa)
+// [[Rcpp::export]]
+double lH_cpp(double kappa, double nu) {
+  if (kappa < 1e-10) return 0.0;
+
+  double y_asym = lH_asymptotic_cpp(kappa, nu);
+
+  if (y_asym > 699.5) {
+    // Very large: asymptotic value is accurate; direct evaluation would overflow
+    return y_asym;
+  }
+
+  // When kappa < nu the scaled Bessel I_nu(kappa) inevitably underflows and
+  // R::bessel_i emits a "precision lost" warning even if we catch the result.
+  // The asymptotic series is accurate here, so bypass Bessel entirely.
+  if (kappa < nu) {
+    return y_asym;
+  }
+
+  if (y_asym > 349.75) {
+    // Intermediate large value: use scaled Bessel with overflow guard
+    double v = y_asym / 2.0;
+    double log_bessel_scaled = std::log(R::bessel_i(kappa, nu, 2));
+    if (!std::isfinite(log_bessel_scaled)) return y_asym;
+    double log_0F1_scaled = std::lgamma(nu + 1.0) + nu * std::log(2.0)
+                            - nu * std::log(kappa) + kappa + log_bessel_scaled;
+    return v + std::log(std::exp(log_0F1_scaled - v));
+  }
+
+  // Normal range (kappa >= nu, y_asym <= 349.75): direct Bessel evaluation
+  double log_bessel_scaled = std::log(R::bessel_i(kappa, nu, 2));
+  if (!std::isfinite(log_bessel_scaled)) return y_asym;
+
+  return std::lgamma(nu + 1.0) + nu * std::log(2.0)
+         - nu * std::log(kappa) + kappa + log_bessel_scaled;
+}
+
+//' Compute A_p(kappa) = d/d(kappa) log H(kappa) = I_{nu+1}(kappa) / I_nu(kappa)
+//'
+//' Uses the Perron continued fraction (PCF) mirroring movMF:::A (method="PCF").
+//' The CF is:  A_p = kappa / (p + kappa^2/(p+2 + kappa^2/(p+4 + ...)))
+//' evaluated with Lentz's algorithm. Converges for all (kappa, nu) without
+//' any Bessel function call.
+//'
+//' @param kappa Concentration parameter
+//' @param nu Order parameter (d/2 - 1)
+//' @return A_p(kappa) in [0, 1)
 // [[Rcpp::export]]
 double A_p_cpp(double kappa, double nu) {
-  if (kappa < 1e-10) {
-    return 0.0;
+  const double p = 2.0 * (nu + 1.0);  // dimension
+
+  if (kappa < 1e-6) {
+    // Small-argument series: movMF:::A fallback for kappa < tol=1e-6
+    return kappa / p
+         - std::pow(kappa, 3.0) / (p * p * (p + 2.0))
+         + 2.0 * std::pow(kappa, 5.0) / (p * p * p * (p + 2.0) * (p + 4.0));
   }
 
-  // Use scaled Bessel functions for numerical stability
-  double bessel_nu_scaled = R::bessel_i(kappa, nu, 2);
-  double bessel_nup1_scaled = R::bessel_i(kappa, nu + 1.0, 2);
+  // Perron CF:  cf = p + kappa^2/(p+2 + kappa^2/(p+4 + ...))
+  // Lentz's algorithm: cf = b_0; then iterate with a_j = kappa^2, b_j = p+2j
+  const double tiny   = 1e-30;
+  const double kappa2 = kappa * kappa;
 
-  if (bessel_nu_scaled < 1e-300) {
-    return 1.0; // For very large kappa, A_p -> 1
+  double cf_f = p;
+  if (std::abs(cf_f) < tiny) cf_f = tiny;
+  double cf_C = cf_f;
+  double cf_D = 0.0;
+
+  for (int j = 1; j <= 500; j++) {
+    const double bj = p + 2.0 * j;
+
+    cf_D = bj + kappa2 * cf_D;
+    if (std::abs(cf_D) < tiny) cf_D = tiny;
+    cf_D = 1.0 / cf_D;
+
+    cf_C = bj + kappa2 / cf_C;
+    if (std::abs(cf_C) < tiny) cf_C = tiny;
+
+    const double delta = cf_C * cf_D;
+    cf_f *= delta;
+
+    if (std::abs(delta - 1.0) < 1e-13) break;
   }
 
-  return bessel_nup1_scaled / bessel_nu_scaled;
+  // Clamp to valid range [0, 1)
+  return std::min(std::max(kappa / cf_f, 0.0), 1.0 - 1e-15);
 }
 
 //' Compute derivative of A_p(kappa)
