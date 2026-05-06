@@ -40,4 +40,3 @@ src/*.o
 src/*.so
 src/*.dll
 **/.DS_Store
-.DS_Store
