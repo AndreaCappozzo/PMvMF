@@ -4,7 +4,7 @@
 \alias{PMvMF}
 \title{Variational EM for Partial Membership von Mises-Fisher Distributions}
 \usage{
-PMvMF(x, G, control = control_PMmovMF(), verbose = FALSE)
+PMvMF(x, G, control = control_PMmovMF(), verbose = interactive())
 }
 \arguments{
 \item{x}{Data matrix (n x d) where each row is a unit vector on the hypersphere}

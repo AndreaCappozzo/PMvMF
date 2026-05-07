@@ -98,7 +98,7 @@
 #' }
 PMvMF <- function(x, G,
                   control = control_PMmovMF(),
-                  verbose = FALSE)
+                  verbose = interactive())
 {
   # Normalize data to ensure unit vectors
   x <- x / sqrt(rowSums(x^2))
@@ -111,7 +111,7 @@ PMvMF <- function(x, G,
 
   # Extract control parameters
   nstart <- control$nstart
-  em_maxiter <- control$em_maxiter
+  vem_maxiter <- control$vem_maxiter
   maxiter <- control$maxiter
   reltol <- control$reltol
   kappa_method <- control$kappa_method
@@ -158,11 +158,11 @@ PMvMF <- function(x, G,
   best_result <- NULL
   best_elbo <- -Inf
 
-  # short EM from multiple starts
+  # short VEM from multiple starts
   for (start_idx in seq_len(nstart))
   {
     if (verbose)
-      cat(sprintf("\n=== em random start %d/%d ===\n", start_idx, nstart))
+      cat(sprintf("\n=== vem random start %d/%d ===\n", start_idx, nstart))
 
     # Initialize parameters
     init <- .initialize_params_vem(
@@ -182,7 +182,7 @@ PMvMF <- function(x, G,
     converged <- FALSE
     elbo_trace <- numeric(maxiter)
 
-    for (iter in seq_len(em_maxiter))
+    for (iter in seq_len(vem_maxiter))
     {
       # E-step: Update variational parameters gamma_i for each observation
       gamma <- .e_step(
@@ -248,7 +248,7 @@ PMvMF <- function(x, G,
   }
 
   if (verbose)
-    cat(sprintf("\n=== EM iterations ===\n"))
+    cat(sprintf("\n=== VEM iterations ===\n"))
 
   elbo_old <- best_elbo
   elbo_trace <- best_elbo_trace
@@ -256,8 +256,8 @@ PMvMF <- function(x, G,
   gamma <- best_gamma
   converged <- FALSE
 
-  # long EM from best em multiple starts
-  for (iter in em_maxiter+seq_len(maxiter-em_maxiter))
+  # long VEM from best vem multiple starts
+  for (iter in vem_maxiter + seq_len(maxiter - vem_maxiter))
   {
     # E-step: Update variational parameters gamma_i for each observation
     gamma <- .e_step(
@@ -315,7 +315,7 @@ PMvMF <- function(x, G,
     if (rel_change < reltol) {
       converged <- TRUE
       if (verbose)
-        cat(sprintf("Converged at iteration %d, ELBO = %.4f\n", iter, elbo))
+        cat(sprintf("Converged at iteration %d: ELBO = %.4f\n", iter, elbo))
       break
     }
 

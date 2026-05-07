@@ -112,7 +112,7 @@
 #' control_PMmovMF(delta_order = 2)
 control_PMmovMF <- function(
   nstart = 10,
-  em_maxiter = 10,
+  vem_maxiter = 10,
   maxiter = 1000,
   reltol = 1e-05,
   start = "p",
@@ -125,9 +125,9 @@ control_PMmovMF <- function(
 ) {
 
   nstart <- as.numeric(nstart)
-  em_maxiter <- as.numeric(em_maxiter)
+  vem_maxiter <- as.numeric(vem_maxiter)
   maxiter <- as.numeric(maxiter)
-  em_maxiter <- min(as.numeric(em_maxiter), maxiter-1)
+  vem_maxiter <- min(as.numeric(vem_maxiter), maxiter-1)
   reltol <- as.numeric(reltol)
 
   # Validate delta_order
@@ -154,7 +154,7 @@ control_PMmovMF <- function(
 
   list(
     nstart = nstart,
-    em_maxiter = em_maxiter,
+    vem_maxiter = vem_maxiter,
     maxiter = maxiter,
     reltol = reltol,
     start = start,
