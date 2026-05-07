@@ -111,7 +111,7 @@ PMvMF <- function(x, G,
 
   # Extract control parameters
   nstart <- control$nstart
-  vem_maxiter <- control$vem_maxiter
+  vemiter <- control$vemiter
   maxiter <- control$maxiter
   reltol <- control$reltol
   kappa_method <- control$kappa_method
@@ -182,7 +182,7 @@ PMvMF <- function(x, G,
     converged <- FALSE
     elbo_trace <- numeric(maxiter)
 
-    for (iter in seq_len(vem_maxiter))
+    for (iter in seq_len(vemiter))
     {
       # E-step: Update variational parameters gamma_i for each observation
       gamma <- .e_step(
@@ -257,7 +257,7 @@ PMvMF <- function(x, G,
   converged <- FALSE
 
   # long VEM from best vem multiple starts
-  for (iter in vem_maxiter + seq_len(maxiter - vem_maxiter))
+  for (iter in vemiter + seq_len(maxiter - vemiter))
   {
     # E-step: Update variational parameters gamma_i for each observation
     gamma <- .e_step(
