@@ -2,7 +2,6 @@
 % Please edit documentation in R/PMmovMF-package.R
 \docType{package}
 \name{PMvMF-package}
-\alias{PMvMF}
 \alias{PMvMF-package}
 \title{PMvMF: Partial Membership von Mises-Fisher Models via Variational EM}
 \description{
@@ -49,8 +48,8 @@ von Mises-Fisher distributions. Journal of Statistical Software.
 
 Authors:
 \itemize{
-  \item Brendan Murphy (\href{https://orcid.org/0000-0002-5668-7046}{ORCID})
   \item Luca Scrucca (\href{https://orcid.org/0000-0003-3826-0484}{ORCID})
+  \item Brendan Murphy (\href{https://orcid.org/0000-0002-5668-7046}{ORCID})
 }
 
 }

@@ -5,31 +5,28 @@
 \title{Control Parameters for Partial Membership von Mises-Fisher Models}
 \usage{
 control_PMmovMF(
-  maxiter = 100L,
+  nstart = 10,
+  em_maxiter = 10,
+  maxiter = 1000,
   reltol = 1e-05,
-  kappa_method = "Newton_Fourier",
-  nstart = 10L,
   start = "p",
   alpha = NULL,
   lambda = 0.1,
-  gamma_maxiter = 100L,
+  gamma_maxiter = 100,
   gamma_reltol = 1e-06,
-  delta_order = 1L
+  delta_order = 1,
+  kappa_method = "Newton_Fourier"
 )
 }
 \arguments{
+\item{nstart}{Integer. Number of random starts for the algorithm. The best
+solution (highest ELBO) across all starts is returned. Default is 10.}
+
 \item{maxiter}{Integer. Maximum number of VEM iterations. Default is 100.}
 
 \item{reltol}{Numeric. Relative tolerance for ELBO convergence. The algorithm
 stops when the relative change in the ELBO is smaller than \code{reltol}.
 Default is \code{1e-05}.}
-
-\item{kappa_method}{Character. Method for computing the concentration parameter
-kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
-for available methods.}
-
-\item{nstart}{Integer. Number of random starts for the algorithm. The best
-solution (highest ELBO) across all starts is returned. Default is 10.}
 
 \item{start}{Character or matrix. Initialization method for the algorithm:
 \describe{
@@ -69,6 +66,10 @@ optimization. Default is 1e-6.}
 \item{delta_order}{Integer. Order of the delta-method approximation for the
 expected log-normalizing constant. Use 1 for first-order (plug-in) or 2 for
 second-order (with Hessian correction). Default is 1.}
+
+\item{kappa_method}{Character. Method for computing the concentration
+parameter kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
+for available methods.}
 }
 \value{
 A list with components corresponding to the control parameters.

@@ -10,8 +10,8 @@
 #' @param reltol Numeric. Relative tolerance for ELBO convergence. The algorithm
 #'   stops when the relative change in the ELBO is smaller than \code{reltol}.
 #'   Default is \code{1e-05}.
-#' @param kappa_method Character. Method for computing the concentration parameter
-#'   kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
+#' @param kappa_method Character. Method for computing the concentration
+#'   parameter kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
 #'   for available methods.
 #' @param nstart Integer. Number of random starts for the algorithm. The best
 #'   solution (highest ELBO) across all starts is returned. Default is 10.
@@ -111,27 +111,34 @@
 #' # Second-order delta-method approximation
 #' control_PMmovMF(delta_order = 2)
 control_PMmovMF <- function(
-  maxiter = 100L,
+  nstart = 10,
+  em_maxiter = 10,
+  maxiter = 1000,
   reltol = 1e-05,
-  kappa_method = "Newton_Fourier",
-  nstart = 10L,
   start = "p",
   alpha = NULL,
   lambda = 0.1,
-  gamma_maxiter = 100L,
+  gamma_maxiter = 100,
   gamma_reltol = 1e-6,
-  delta_order = 1L
+  delta_order = 1,
+  kappa_method = "Newton_Fourier"
 ) {
-  # Validate delta_order
 
-  if (!(delta_order %in% c(1L, 2L))) {
+  nstart <- as.numeric(nstart)
+  em_maxiter <- as.numeric(em_maxiter)
+  maxiter <- as.numeric(maxiter)
+  em_maxiter <- min(as.numeric(em_maxiter), maxiter-1)
+  reltol <- as.numeric(reltol)
+
+  # Validate delta_order
+  if (delta_order %notin% c(1, 2)) {
     stop("delta_order must be 1 or 2")
   }
-  if (delta_order == 2L) {
+  if (delta_order == 2) {
     warning(
       "delta_order = 2 is currently disabled due to gradient bug. Using delta_order = 1."
     )
-    delta_order <- 1L
+    delta_order <- 1
   }
 
   # Validate lambda
@@ -146,15 +153,16 @@ control_PMmovMF <- function(
   }
 
   list(
+    nstart = nstart,
+    em_maxiter = em_maxiter,
     maxiter = maxiter,
     reltol = reltol,
-    kappa_method = kappa_method,
-    nstart = nstart,
     start = start,
     alpha = alpha,
     lambda = lambda,
     gamma_maxiter = gamma_maxiter,
     gamma_reltol = gamma_reltol,
-    delta_order = delta_order
+    delta_order = delta_order,
+    kappa_method = kappa_method
   )
 }
