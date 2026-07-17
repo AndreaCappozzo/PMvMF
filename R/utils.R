@@ -123,23 +123,11 @@ control_PMmovMF <- function(
   delta_order = 1,
   kappa_method = "Newton_Fourier"
 ) {
-
   nstart <- as.numeric(nstart)
   vemiter <- as.numeric(vemiter)
   maxiter <- as.numeric(maxiter)
-  vemiter <- min(as.numeric(vemiter), maxiter-1)
+  vemiter <- min(as.numeric(vemiter), maxiter - 1)
   reltol <- as.numeric(reltol)
-
-  # Validate delta_order
-  if (delta_order %notin% c(1, 2)) {
-    stop("delta_order must be 1 or 2")
-  }
-  if (delta_order == 2) {
-    warning(
-      "delta_order = 2 is currently disabled due to gradient bug. Using delta_order = 1."
-    )
-    delta_order <- 1
-  }
 
   # Validate lambda
   if (lambda < 0) {
