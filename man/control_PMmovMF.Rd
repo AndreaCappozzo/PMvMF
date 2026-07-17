@@ -6,7 +6,7 @@
 \usage{
 control_PMmovMF(
   nstart = 10,
-  vem_maxiter = 10,
+  vemiter = 10,
   maxiter = 1000,
   reltol = 1e-05,
   start = "p",

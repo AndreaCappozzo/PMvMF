@@ -96,10 +96,7 @@
 #' fit <- PMvMF(x, G = 2)
 #' summary(fit)
 #' }
-PMvMF <- function(x, G,
-                  control = control_PMmovMF(),
-                  verbose = interactive())
-{
+PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
   # Normalize data to ensure unit vectors
   x <- x / sqrt(rowSums(x^2))
 
@@ -140,8 +137,7 @@ PMvMF <- function(x, G,
   }
 
   # Warn if deterministic initialization is used with multiple starts
-  if (is.character(start_method) && start_method == "S" && nstart > 1)
-  {
+  if (is.character(start_method) && start_method == "S" && nstart > 1) {
     warning(
       'start = "S" is deterministic: all ',
       nstart,
@@ -159,10 +155,10 @@ PMvMF <- function(x, G,
   best_elbo <- -Inf
 
   # short VEM from multiple starts
-  for (start_idx in seq_len(nstart))
-  {
-    if (verbose)
+  for (start_idx in seq_len(nstart)) {
+    if (verbose) {
       cat(sprintf("\n=== vem random start %d/%d ===\n", start_idx, nstart))
+    }
 
     # Initialize parameters
     init <- .initialize_params_vem(
@@ -182,8 +178,7 @@ PMvMF <- function(x, G,
     converged <- FALSE
     elbo_trace <- numeric(maxiter)
 
-    for (iter in seq_len(vemiter))
-    {
+    for (iter in seq_len(vemiter)) {
       # E-step: Update variational parameters gamma_i for each observation
       gamma <- .e_step(
         x = x,
@@ -212,7 +207,9 @@ PMvMF <- function(x, G,
 
       # Check for degenerate components
       if (is.null(theta_result)) {
-        if (verbose) cat("Warning: Degenerate component detected\n")
+        if (verbose) {
+          cat("Warning: Degenerate component detected\n")
+        }
         break
       }
 
@@ -232,14 +229,13 @@ PMvMF <- function(x, G,
       )
       elbo_trace[iter] <- elbo
 
-      if (verbose)
+      if (verbose) {
         cat(sprintf("Iteration %d: ELBO = %.4f\n", iter, elbo))
-
+      }
     }
 
     # Store result if it's the best so far
-    if (!is.na(elbo) && elbo > best_elbo)
-    {
+    if (!is.na(elbo) && elbo > best_elbo) {
       best_elbo <- elbo
       best_elbo_trace <- elbo_trace
       best_theta <- theta
@@ -247,8 +243,9 @@ PMvMF <- function(x, G,
     }
   }
 
-  if (verbose)
+  if (verbose) {
     cat(sprintf("\n=== VEM iterations ===\n"))
+  }
 
   elbo_old <- best_elbo
   elbo_trace <- best_elbo_trace
@@ -257,8 +254,7 @@ PMvMF <- function(x, G,
   converged <- FALSE
 
   # long VEM from best vem multiple starts
-  for (iter in vemiter + seq_len(maxiter - vemiter))
-  {
+  for (iter in vemiter + seq_len(maxiter - vemiter)) {
     # E-step: Update variational parameters gamma_i for each observation
     gamma <- .e_step(
       x = x,
@@ -287,8 +283,9 @@ PMvMF <- function(x, G,
 
     # Check for degenerate components
     if (is.null(theta_result)) {
-      if (verbose)
+      if (verbose) {
         cat("Warning: Degenerate component detected\n")
+      }
       break
     }
 
@@ -314,13 +311,15 @@ PMvMF <- function(x, G,
 
     if (rel_change < reltol) {
       converged <- TRUE
-      if (verbose)
+      if (verbose) {
         cat(sprintf("Converged at iteration %d: ELBO = %.4f\n", iter, elbo))
+      }
       break
     }
 
-    if (verbose)
+    if (verbose) {
       cat(sprintf("Iteration %d: ELBO = %.4f\n", iter, elbo))
+    }
 
     elbo_old <- elbo
   }
@@ -329,8 +328,7 @@ PMvMF <- function(x, G,
   elbo_trace <- elbo_trace[seq_len(iter)]
 
   # Store results
-  if (!is.na(elbo))
-  {
+  if (!is.na(elbo)) {
     best_elbo <- elbo
 
     # Transpose mu to be d x G (following mclust convention)
