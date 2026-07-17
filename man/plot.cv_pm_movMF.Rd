@@ -12,6 +12,7 @@
 \item{...}{Additional arguments passed to plot}
 }
 \description{
-Produces a plot of mean held-out cELBO ± 1 SE as a function of
-\eqn{\lambda}, with vertical lines indicating the best and 1-SE choices.
+Produces a plot of mean held-out cELBO +/- 1 SE as a function of
+\eqn{\lambda}. When multiple \eqn{G} values were evaluated, one panel
+is drawn per \eqn{G}.
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/cv_lambda.R
 \name{cv_lambda}
 \alias{cv_lambda}
-\title{Cross-Validation for Ridge Penalty Selection}
+\title{Cross-Validation for Joint Selection of G and Lambda}
 \usage{
 cv_lambda(
   x,
@@ -18,16 +18,20 @@ cv_lambda(
 \item{x}{Data matrix (n x d) where each row is a unit vector on the
 hypersphere. Will be normalized internally.}
 
-\item{G}{Number of mixture components.}
+\item{G}{Integer or integer vector of candidate numbers of mixture
+components (e.g. \code{G = 2:6}). A scalar is also accepted for
+backward compatibility.}
 
 \item{lambda_seq}{Numeric vector of candidate \eqn{\lambda} values to
 evaluate. Must be non-negative.}
 
 \item{nfolds}{Integer. Number of cross-validation folds (default: 5).}
 
-\item{control}{List of control parameters passed to \code{\link{pm_movMF}}.
-The \code{lambda} field is overridden by each candidate value. See
-\code{\link{control_PMmovMF}} for details.}
+\item{control}{List of control parameters passed to \code{\link{PMvMF}}.
+The \code{lambda} field is overridden by each candidate value. If
+\code{alpha} is a scalar it is replicated to \code{rep(alpha, G)} for
+each candidate \eqn{G}; if it is a vector its length must equal the
+(scalar) \code{G}. See \code{\link{control_PMmovMF}} for details.}
 
 \item{seed}{Optional integer seed for reproducibility of fold assignments.}
 
@@ -35,27 +39,33 @@ The \code{lambda} field is overridden by each candidate value. See
 }
 \value{
 A list of class \code{"cv_pm_movMF"} with components:
-\item{lambda_seq}{The candidate \eqn{\lambda} values.}
-\item{mean_celbo}{Mean held-out cELBO across folds for each \eqn{\lambda}.}
-\item{se_celbo}{Standard error of the held-out cELBO for each \eqn{\lambda}.}
-\item{celbo_folds}{Matrix of per-fold cELBO values
-(length(lambda_seq) x nfolds).}
+\item{G_seq}{Integer vector of \eqn{G} values evaluated (sorted).}
+\item{lambda_seq}{The candidate \eqn{\lambda} values (sorted).}
+\item{cv_results}{Data frame with columns \code{G}, \code{lambda},
+\code{mean_celbo}, \code{se_celbo}.}
+\item{celbo_folds}{Data frame with columns \code{G}, \code{lambda},
+\code{fold}, \code{celbo} (long format, one row per fold).}
+\item{G_best}{The \eqn{G} value in the pair maximizing the mean
+held-out cELBO.}
 \item{lambda_best}{The \eqn{\lambda} maximizing the mean held-out cELBO.}
 \item{lambda_1se}{The largest \eqn{\lambda} within one SE of the best
-(parsimonious choice, favouring stronger regularization).}
+(within \code{G_best}), favouring stronger regularization.}
+\item{best_fit}{A \code{\link{PMvMF}} object refitted on the full data
+with \code{(G_best, lambda_best)}.}
 \item{nfolds}{Number of folds used.}
-\item{G}{Number of components.}
+\item{G}{Alias for \code{G_best} (backward compatibility).}
 }
 \description{
-Selects the ridge penalty parameter \eqn{\lambda} for the partial membership
-vMF model via K-fold cross-validation. The CV objective is the held-out
-conditional ELBO (cELBO), which is a lower bound on the held-out marginal
-log-likelihood and is invariant to label permutations across folds.
+Selects the number of components \eqn{G} and the ridge penalty parameter
+\eqn{\lambda} for the partial membership vMF model via K-fold
+cross-validation. The CV objective is the held-out conditional ELBO (cELBO),
+which is a lower bound on the held-out marginal log-likelihood and is
+invariant to label permutations across folds.
 }
 \details{
-For each candidate \eqn{\lambda} and each fold:
+For each candidate \eqn{(G, \lambda)} and each fold:
 \enumerate{
-\item The model is fitted on the training set using \code{pm_movMF}.
+\item The model is fitted on the training set using \code{\link{PMvMF}}.
 \item The variational parameters \eqn{\gamma_i} are optimized for each
 held-out observation using \code{predict.pm_movMF}, which runs the
 E-step with the training-set estimates \eqn{\hat{\Theta}} held fixed.
@@ -79,9 +89,17 @@ any index permutation. No alignment or matching step is needed.
 library(movMF)
 set.seed(42)
 x <- rbind(rmovMF(50, c(5, 0, 0)), rmovMF(50, c(0, 5, 0)))
+
+# Select lambda only (scalar G, backward-compatible)
 cv_res <- cv_lambda(x, G = 2,
-                    lambda_seq = c(0.01, 0.05, 0.1, 0.5, 1),
+                    lambda_seq = c(0.01, 0.1, 0.5),
                     nfolds = 5, seed = 1)
+
+# Joint selection of G and lambda
+cv_res <- cv_lambda(x, G = 2:4,
+                    lambda_seq = c(0.01, 0.1, 0.5),
+                    nfolds = 5, seed = 1)
+cv_res$G_best
 cv_res$lambda_best
 plot(cv_res)
 }

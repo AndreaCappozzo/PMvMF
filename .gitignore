@@ -34,7 +34,7 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 .Rproj.user
-.positai
+.posit/assistant
 # compiled files
 src/*.o
 src/*.so
