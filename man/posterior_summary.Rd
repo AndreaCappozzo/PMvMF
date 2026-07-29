@@ -7,7 +7,7 @@
 posterior_summary(object, prob = 0.95)
 }
 \arguments{
-\item{object}{A pm_movMF object}
+\item{object}{A PMvMF or pm_movMF object}
 
 \item{prob}{Probability level for credible intervals (default: 0.95)}
 }

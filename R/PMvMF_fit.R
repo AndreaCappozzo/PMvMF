@@ -19,7 +19,7 @@
 #' The ridge penalty on \eqn{||\theta_g||^2} is essential for avoiding degenerate
 #' solutions where concentration parameters \eqn{\kappa_g} grow unboundedly. The
 #' penalty coefficient \eqn{\lambda} (default 0.1) can be adjusted via
-#' \code{control_PMmovMF(lambda = ...)}.
+#' \code{control_PMvMF(lambda = ...)}.
 #'
 #' The expected log-likelihood uses a first-order (plug-in) or second-order
 #' (delta-method corrected) approximation for the intractable expectation of
@@ -27,8 +27,8 @@
 #'
 #' @param x Data matrix (n x d) where each row is a unit vector on the hypersphere
 #' @param G Number of mixture components (following mclust convention)
-#' @param control List of control parameters. See \code{\link{control_PMmovMF}} for details.
-#'   Default values are obtained by calling \code{control_PMmovMF()}. Key parameters:
+#' @param control List of control parameters. See \code{\link{control_PMvMF}} for details.
+#'   Default values are obtained by calling \code{control_PMvMF()}. Key parameters:
 #'   \itemize{
 #'     \item{\code{alpha}}: Dirichlet prior hyperparameters
 #'     \item{\code{lambda}}: Ridge penalty coefficient (default 0.1)
@@ -96,7 +96,7 @@
 #' fit <- PMvMF(x, G = 2)
 #' summary(fit)
 #' }
-PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
+PMvMF <- function(x, G, control = control_PMvMF(), verbose = interactive()) {
   # Normalize data to ensure unit vectors
   x <- x / sqrt(rowSums(x^2))
 
@@ -104,7 +104,7 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
   d <- ncol(x)
 
   # Merge user-provided control parameters with defaults
-  control <- modifyList(control_PMmovMF(), control)
+  control <- modifyList(control_PMvMF(), control)
 
   # Extract control parameters
   nstart <- control$nstart
@@ -202,6 +202,8 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
         d = d,
         do_kappa = do_kappa,
         lambda = lambda,
+        delta_order = delta_order,
+        gamma = gamma,
         verbose = verbose
       )
 
@@ -216,6 +218,14 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
       mu <- theta_result$mu
       kappa <- theta_result$kappa
       theta <- mu * kappa
+
+      # Track kappa for bounded-ness diagnostics
+      kappa_trace_mat <- .kappa_monitor_R(
+        kappa = kappa,
+        kappa_trace = if (exists("kappa_trace_mat")) kappa_trace_mat else NULL,
+        iter = iter,
+        verbose = verbose
+      )
 
       # Compute regularized ELBO (the VEM objective, tracked for convergence)
       elbo <- .compute_elbo(
@@ -240,7 +250,10 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
       best_elbo_trace <- elbo_trace
       best_theta <- theta
       best_gamma <- gamma
+      best_kappa_trace <- kappa_trace_mat
     }
+    # Reset kappa trace for next start
+    if (exists("kappa_trace_mat")) rm(kappa_trace_mat)
   }
 
   if (verbose) {
@@ -251,6 +264,7 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
   elbo_trace <- best_elbo_trace
   theta <- best_theta
   gamma <- best_gamma
+  kappa_trace_mat <- best_kappa_trace
   converged <- FALSE
 
   # long VEM from best vem multiple starts
@@ -278,6 +292,8 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
       d = d,
       do_kappa = do_kappa,
       lambda = lambda,
+      delta_order = delta_order,
+      gamma = gamma,
       verbose = verbose
     )
 
@@ -293,6 +309,14 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
     kappa <- theta_result$kappa
     theta <- mu * kappa
 
+    # Track kappa for bounded-ness diagnostics
+    kappa_trace_mat <- .kappa_monitor_R(
+      kappa = kappa,
+      kappa_trace = kappa_trace_mat,
+      iter = iter,
+      verbose = verbose
+    )
+
     # Compute regularized ELBO (the VEM objective, tracked for convergence)
     elbo <- .compute_elbo(
       x = x,
@@ -307,7 +331,7 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
 
     # Check convergence
     # rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
-    rel_change = abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
+    rel_change <- abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
 
     if (rel_change < reltol) {
       converged <- TRUE
@@ -435,7 +459,8 @@ PMvMF <- function(x, G, control = control_PMmovMF(), verbose = interactive()) {
       G = G,
       iterations = iter,
       converged = converged,
-      elbo_trace = elbo_trace
+      elbo_trace = elbo_trace,
+      kappa_trace = kappa_trace_mat
     )
   }
 

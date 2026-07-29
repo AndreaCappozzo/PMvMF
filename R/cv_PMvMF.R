@@ -19,16 +19,24 @@
 #'   The \code{lambda} field is overridden by each candidate value. If
 #'   \code{alpha} is a scalar it is replicated to \code{rep(alpha, G)} for
 #'   each candidate \eqn{G}; if it is a vector its length must equal the
-#'   (scalar) \code{G}. See \code{\link{control_PMmovMF}} for details.
+#'   (scalar) \code{G}. See \code{\link{control_PMvMF}} for details.
 #' @param seed Optional integer seed for reproducibility of fold assignments.
 #' @param verbose Logical; if TRUE, print progress (default: FALSE).
+#' @param use_1se Logical. If \code{TRUE}, the \code{best_fit} model is
+#'   refitted using \code{lambda_1se} (the largest \eqn{\lambda} within one
+#'   SE of the best) instead of \code{lambda_best}. Default: \code{FALSE}.
+#' @param parallel Logical. If \code{TRUE}, cross-validation folds are
+#'   processed in parallel using the \pkg{parallel} package. Default:
+#'   \code{FALSE}.
+#' @param ncores Integer. Number of cores to use when \code{parallel = TRUE}.
+#'   Default: \code{parallel::detectCores() - 1}.
 #'
 #' @details
 #' For each candidate \eqn{(G, \lambda)} and each fold:
 #' \enumerate{
 #'   \item The model is fitted on the training set using \code{\link{PMvMF}}.
 #'   \item The variational parameters \eqn{\gamma_i} are optimized for each
-#'     held-out observation using \code{predict.pm_movMF}, which runs the
+#'     held-out observation using \code{\link{predict.PMvMF}}, which runs the
 #'     E-step with the training-set estimates \eqn{\hat{\Theta}} held fixed.
 #'   \item The held-out conditional ELBO is computed \emph{without} the ridge
 #'     penalty (i.e., \code{lambda = 0}), since the penalty regularizes
@@ -45,7 +53,7 @@
 #' construction: the E-step freely re-assigns membership weights, absorbing
 #' any index permutation. No alignment or matching step is needed.
 #'
-#' @return A list of class \code{"cv_pm_movMF"} with components:
+#' @return A list of class \code{"cv_PMvMF"} with components:
 #'   \item{G_seq}{Integer vector of \eqn{G} values evaluated (sorted).}
 #'   \item{lambda_seq}{The candidate \eqn{\lambda} values (sorted).}
 #'   \item{cv_results}{Data frame with columns \code{G}, \code{lambda},
@@ -58,8 +66,10 @@
 #'   \item{lambda_1se}{The largest \eqn{\lambda} within one SE of the best
 #'     (within \code{G_best}), favouring stronger regularization.}
 #'   \item{best_fit}{A \code{\link{PMvMF}} object refitted on the full data
-#'     with \code{(G_best, lambda_best)}.}
+#'     with \code{(G_best, lambda_best)} or \code{(G_best, lambda_1se)} if
+#'     \code{use_1se = TRUE}.}
 #'   \item{nfolds}{Number of folds used.}
+#'   \item{use_1se}{Whether the 1-SE rule was used for refitting.}
 #'   \item{G}{Alias for \code{G_best} (backward compatibility).}
 #'
 #' @importFrom stats sd
@@ -72,26 +82,40 @@
 #' x <- rbind(rmovMF(50, c(5, 0, 0)), rmovMF(50, c(0, 5, 0)))
 #'
 #' # Select lambda only (scalar G, backward-compatible)
-#' cv_res <- cv_lambda(x, G = 2,
-#'                     lambda_seq = c(0.01, 0.1, 0.5),
-#'                     nfolds = 5, seed = 1)
+#' cv_res <- cv_PMvMF(x, G = 2,
+#'                    lambda_seq = c(0.01, 0.1, 0.5),
+#'                    nfolds = 5, seed = 1)
 #'
 #' # Joint selection of G and lambda
-#' cv_res <- cv_lambda(x, G = 2:4,
-#'                     lambda_seq = c(0.01, 0.1, 0.5),
-#'                     nfolds = 5, seed = 1)
+#' cv_res <- cv_PMvMF(x, G = 2:4,
+#'                    lambda_seq = c(0.01, 0.1, 0.5),
+#'                    nfolds = 5, seed = 1)
 #' cv_res$G_best
 #' cv_res$lambda_best
 #' plot(cv_res)
+#'
+#' # Use 1-SE rule for best_fit
+#' cv_res_1se <- cv_PMvMF(x, G = 2,
+#'                        lambda_seq = c(0.01, 0.1, 0.5),
+#'                        nfolds = 5, seed = 1, use_1se = TRUE)
+#'
+#' # Run folds in parallel
+#' cv_res_par <- cv_PMvMF(x, G = 2:4,
+#'                        lambda_seq = c(0.01, 0.1, 0.5),
+#'                        nfolds = 5, seed = 1,
+#'                        parallel = TRUE, ncores = 2)
 #' }
-cv_lambda <- function(
+cv_PMvMF <- function(
   x,
   G,
   lambda_seq,
   nfolds = 5L,
-  control = control_PMmovMF(),
+  control = control_PMvMF(),
   seed = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  use_1se = FALSE,
+  parallel = FALSE,
+  ncores = parallel::detectCores() - 1L
 ) {
   # --- Input validation ---
   x <- as.matrix(x)
@@ -113,17 +137,19 @@ cv_lambda <- function(
   }
 
   # --- Merge control with defaults ---
-  ctrl <- modifyList(control_PMmovMF(), control)
+  ctrl <- modifyList(control_PMvMF(), control)
 
   # Capture user alpha before the loop; will be expanded per-G below
-
   alpha_user <- ctrl$alpha
 
   # Validate alpha x G interaction
   if (!is.null(alpha_user) && length(alpha_user) > 1L && length(G_seq) > 1L) {
     stop(
-      "control$alpha is a vector of length ", length(alpha_user),
-      " but G varies across ", paste(G_seq, collapse = ", "), ". ",
+      "control$alpha is a vector of length ",
+      length(alpha_user),
+      " but G varies across ",
+      paste(G_seq, collapse = ", "),
+      ". ",
       "Use a scalar alpha (e.g. alpha = 0.1) so it can be replicated ",
       "to rep(alpha, G) for each candidate G."
     )
@@ -135,29 +161,19 @@ cv_lambda <- function(
   }
   fold_ids <- sample(rep(seq_len(nfolds), length.out = n))
 
-  # --- Storage: 3-D array (G x lambda x fold) ---
+  # --- Storage dimensions ---
   n_G <- length(G_seq)
   n_lambda <- length(lambda_seq)
-  celbo_arr <- array(
-    NA_real_,
-    dim = c(n_G, n_lambda, nfolds),
-    dimnames = list(
-      paste0("G=", G_seq),
-      paste0("lambda=", lambda_seq),
-      paste0("fold", seq_len(nfolds))
-    )
-  )
 
-  # --- CV loop ---
-  for (k in seq_len(nfolds)) {
-    if (verbose) {
-      cat(sprintf("Fold %d/%d\n", k, nfolds))
-    }
-
+  # --- Worker function: process one fold ---
+  .cv_one_fold <- function(k) {
     idx_test <- which(fold_ids == k)
     idx_train <- which(fold_ids != k)
     x_train <- x[idx_train, , drop = FALSE]
     x_test <- x[idx_test, , drop = FALSE]
+
+    # Result matrix for this fold: n_G x n_lambda
+    fold_celbo <- matrix(NA_real_, nrow = n_G, ncol = n_lambda)
 
     for (g_idx in seq_along(G_seq)) {
       g <- G_seq[g_idx]
@@ -165,7 +181,7 @@ cv_lambda <- function(
       for (l in seq_along(lambda_seq)) {
         lam <- lambda_seq[l]
         if (verbose) {
-          cat(sprintf("  G = %d, lambda = %g ... ", g, lam))
+          cat(sprintf("  Fold %d: G = %d, lambda = %g ... ", k, g, lam))
         }
 
         # Build per-cell control: override lambda and expand alpha
@@ -186,16 +202,12 @@ cv_lambda <- function(
         )
 
         if (is.null(fit) || !isTRUE(fit$converged)) {
-          if (verbose) {
-            cat("failed/not converged\n")
-          }
-          celbo_arr[g_idx, l, k] <- NA_real_
+          if (verbose) cat("failed/not converged\n")
           next
         }
 
         # Predict on held-out data: optimize gamma for each test obs.
-        # predict.pm_movMF works on PMvMF objects (identical structure).
-        pred <- predict.pm_movMF(fit, newdata = x_test)
+        pred <- predict(fit, newdata = x_test)
 
         # Compute held-out cELBO (unpenalized: lambda = 0)
         theta_Gxd <- t(fit$parameters$theta)
@@ -212,10 +224,58 @@ cv_lambda <- function(
           lambda = 0
         )
 
-        celbo_arr[g_idx, l, k] <- held_out_celbo
+        fold_celbo[g_idx, l] <- held_out_celbo
         if (verbose) cat(sprintf("cELBO = %.4f\n", held_out_celbo))
       }
     }
+    fold_celbo
+  }
+
+  # --- CV loop (sequential or parallel) ---
+  if (parallel) {
+    if (verbose) {
+      message(sprintf("Running %d folds in parallel on %d cores", nfolds, ncores))
+    }
+    if (.Platform$OS.type == "unix") {
+      fold_results <- parallel::mclapply(
+        seq_len(nfolds),
+        .cv_one_fold,
+        mc.cores = ncores
+      )
+    } else {
+      cl <- parallel::makeCluster(ncores)
+      on.exit(parallel::stopCluster(cl), add = TRUE)
+      # Export required objects and functions to workers
+      parallel::clusterExport(
+        cl,
+        varlist = c(
+          "x", "fold_ids", "G_seq", "lambda_seq", "ctrl", "alpha_user",
+          "n_G", "n_lambda", "d", "verbose"
+        ),
+        envir = environment()
+      )
+      parallel::clusterEvalQ(cl, library(PMvMF))
+      fold_results <- parallel::parLapply(cl, seq_len(nfolds), .cv_one_fold)
+    }
+  } else {
+    fold_results <- lapply(seq_len(nfolds), function(k) {
+      if (verbose) cat(sprintf("Fold %d/%d\n", k, nfolds))
+      .cv_one_fold(k)
+    })
+  }
+
+  # --- Assemble results into 3-D array ---
+  celbo_arr <- array(
+    NA_real_,
+    dim = c(n_G, n_lambda, nfolds),
+    dimnames = list(
+      paste0("G=", G_seq),
+      paste0("lambda=", lambda_seq),
+      paste0("fold", seq_len(nfolds))
+    )
+  )
+  for (k in seq_len(nfolds)) {
+    celbo_arr[, , k] <- fold_results[[k]]
   }
 
   # --- Aggregate across folds ---
@@ -262,8 +322,9 @@ cv_lambda <- function(
   }
 
   # --- Refit best model on full data ---
+  lambda_refit <- if (use_1se) lambda_1se else lambda_best
   ctrl_best <- ctrl
-  ctrl_best$lambda <- lambda_best
+  ctrl_best$lambda <- lambda_refit
   ctrl_best$alpha <- if (is.null(alpha_user)) {
     NULL
   } else if (length(alpha_user) == 1L) {
@@ -295,21 +356,22 @@ cv_lambda <- function(
     lambda_1se = lambda_1se,
     best_fit = best_fit,
     nfolds = nfolds,
+    use_1se = use_1se,
     G = G_best
   )
 
-  class(result) <- "cv_pm_movMF"
+  class(result) <- "cv_PMvMF"
   return(result)
 }
 
-#' Print method for cv_pm_movMF objects
+#' Print method for cv_PMvMF objects
 #'
-#' @param x A cv_pm_movMF object
+#' @param x A cv_PMvMF object
 #' @param digits Number of significant digits
 #' @param ... Additional arguments (currently unused)
 #' @export
-print.cv_pm_movMF <- function(x, digits = 4, ...) {
-  cat("Cross-validation for PM-vMF (G, lambda) selection\n")
+print.cv_PMvMF <- function(x, digits = 4, ...) {
+  cat("Cross-validation for PMvMF (G, lambda) selection\n")
   cat(sprintf(
     "  G: %s  |  Folds: %d\n\n",
     paste(x$G_seq, collapse = ", "),
@@ -323,27 +385,32 @@ print.cv_pm_movMF <- function(x, digits = 4, ...) {
 
   cat(sprintf(
     "\n  Best: G = %d, lambda = %g  (max mean cELBO)\n",
-    x$G_best, x$lambda_best
+    x$G_best,
+    x$lambda_best
   ))
   cat(sprintf(
     "  1-SE: G = %d, lambda = %g  (within G_best)\n",
-    x$G_best, x$lambda_1se
+    x$G_best,
+    x$lambda_1se
   ))
+  if (isTRUE(x$use_1se)) {
+    cat("  best_fit refitted with lambda_1se\n")
+  }
   invisible(x)
 }
 
-#' Plot method for cv_pm_movMF objects
+#' Plot method for cv_PMvMF objects
 #'
 #' @description
 #' Produces a plot of mean held-out cELBO +/- 1 SE as a function of
 #' \eqn{\lambda}. When multiple \eqn{G} values were evaluated, one panel
 #' is drawn per \eqn{G}.
 #'
-#' @param x A cv_pm_movMF object
+#' @param x A cv_PMvMF object
 #' @param ... Additional arguments passed to plot
-#' @importFrom graphics plot arrows abline legend
+#' @importFrom graphics plot arrows abline legend par
 #' @export
-plot.cv_pm_movMF <- function(x, ...) {
+plot.cv_PMvMF <- function(x, ...) {
   n_G <- length(x$G_seq)
 
   if (n_G > 1L) {
@@ -363,8 +430,10 @@ plot.cv_pm_movMF <- function(x, ...) {
     ylim <- range(c(mu - se, mu + se), na.rm = TRUE)
 
     plot(
-      lam, mu,
-      type = "b", pch = 19,
+      lam,
+      mu,
+      type = "b",
+      pch = 19,
       xlab = expression(lambda),
       ylab = "Mean held-out cELBO",
       ylim = ylim,
@@ -374,8 +443,14 @@ plot.cv_pm_movMF <- function(x, ...) {
     )
 
     arrows(
-      lam, mu - se, lam, mu + se,
-      angle = 90, code = 3, length = 0.05, col = "grey40"
+      lam,
+      mu - se,
+      lam,
+      mu + se,
+      angle = 90,
+      code = 3,
+      length = 0.05,
+      col = "grey40"
     )
 
     if (g == x$G_best) {

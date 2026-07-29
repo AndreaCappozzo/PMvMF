@@ -10,6 +10,8 @@
   theta_init,
   nu,
   lambda = 0,
+  delta_order = 1L,
+  gamma = NULL,
   maxiter = 100L,
   reltol = 1e-06
 )
@@ -24,6 +26,11 @@
 \item{nu}{Order parameter (d/2 - 1)}
 
 \item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G), required when
+\code{delta_order = 2}}
 
 \item{maxiter}{Maximum iterations}
 

@@ -48,7 +48,7 @@
 #' @param delta_order Integer. Order of the delta-method approximation for the
 #'   expected log-normalizing constant. Use 1 for first-order (plug-in) or 2 for
 
-#'   second-order (with Hessian correction). Default is 1.
+#'   second-order (with Hessian correction). Default is 2.
 #'
 #' @return A list with components corresponding to the control parameters.
 #'
@@ -85,32 +85,32 @@
 #'
 #' @examples
 #' # Default control parameters
-#' control_PMmovMF()
+#' control_PMvMF()
 #'
 #' # Custom parameters for faster testing
-#' control_PMmovMF(maxiter = 50, nstart = 5)
+#' control_PMvMF(maxiter = 50, nstart = 5)
 #'
 #' # Tighter convergence tolerance with more iterations
-#' control_PMmovMF(maxiter = 200, reltol = 1e-10)
+#' control_PMvMF(maxiter = 200, reltol = 1e-10)
 #'
 #' # Using seeds-based initialization
-#' control_PMmovMF(start = "s")
+#' control_PMvMF(start = "s")
 #'
 #' # Uniform Dirichlet prior (default)
-#' control_PMmovMF(alpha = rep(1, 3))  # for G=3 components
+#' control_PMvMF(alpha = rep(1, 3))  # for G=3 components
 #'
 #' # Sparse membership prior (encourages assignments to few components)
-#' control_PMmovMF(alpha = rep(0.5, 3))
+#' control_PMvMF(alpha = rep(0.5, 3))
 #'
 #' # Stronger ridge regularization (for problematic convergence)
-#' control_PMmovMF(lambda = 0.1)
+#' control_PMvMF(lambda = 0.1)
 #'
 #' # Weaker regularization (for well-separated components)
-#' control_PMmovMF(lambda = 0.001)
+#' control_PMvMF(lambda = 0.001)
 #'
 #' # Second-order delta-method approximation
-#' control_PMmovMF(delta_order = 2)
-control_PMmovMF <- function(
+#' control_PMvMF(delta_order = 2)
+control_PMvMF <- function(
   nstart = 10,
   vemiter = 10,
   maxiter = 1000,
@@ -120,7 +120,7 @@ control_PMmovMF <- function(
   lambda = 0.1,
   gamma_maxiter = 100,
   gamma_reltol = 1e-6,
-  delta_order = 1,
+  delta_order = 2,
   kappa_method = "Newton_Fourier"
 ) {
   nstart <- as.numeric(nstart)

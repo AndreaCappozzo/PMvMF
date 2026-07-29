@@ -11,7 +11,7 @@
   alpha,
   nu,
   delta_order = 1L,
-  control = control_PMmovMF()
+  control = control_PMvMF()
 )
 }
 \arguments{
@@ -27,7 +27,7 @@
 
 \item{delta_order}{Order of delta-method approximation (1 or 2)}
 
-\item{control}{List of control parameters from control_PMmovMF()}
+\item{control}{List of control parameters from control_PMvMF()}
 }
 \value{
 Updated gamma matrix (n x G)

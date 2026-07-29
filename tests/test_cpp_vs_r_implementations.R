@@ -90,6 +90,19 @@ for (kappa in test_kappas) {
   all_pass <- all_pass && pass
 }
 
+# Test 3b: A_p_double_prime_cpp vs .A_p_double_prime_R
+cat("\n")
+for (kappa in test_kappas) {
+  cpp_res <- PMvMF:::A_p_double_prime_cpp(kappa, nu)
+  r_res <- PMvMF:::.A_p_double_prime_R(kappa, nu)
+  pass <- compare_results(
+    sprintf("A_p_double_prime (kappa=%.2e)", kappa),
+    cpp_res,
+    r_res
+  )
+  all_pass <- all_pass && pass
+}
+
 # Test 4: kl_dirichlet_cpp vs .kl_dirichlet_R
 cat("\n")
 gamma_test <- runif(G, 1, 10)
@@ -126,6 +139,8 @@ for (delta_order in c(1, 2)) {
 }
 
 # Test 7: gamma_gradient_cpp vs .gamma_gradient_R
+# At delta_order = 2 the C++ gradient is analytical while the R reference
+# uses central finite differences, so agreement is capped at FD accuracy.
 cat("\n")
 for (delta_order in c(1, 2)) {
   cpp_res <- gamma_gradient_cpp(z, x_i, theta, alpha, nu, delta_order)
@@ -133,7 +148,8 @@ for (delta_order in c(1, 2)) {
   pass <- compare_results(
     sprintf("gamma_gradient (delta=%d)", delta_order),
     cpp_res,
-    r_res
+    r_res,
+    tol = if (delta_order == 2) 1e-6 else 1e-10
   )
   all_pass <- all_pass && pass
 }
@@ -180,28 +196,43 @@ cat("\n=== Testing M-step Functions ===\n\n")
 # Test 9: m_step_objective_cpp vs .m_step_objective_R
 tau_bar <- gamma / rowSums(gamma)
 theta_vec <- as.vector(t(theta))
-for (lambda in c(0, 0.1)) {
-  cpp_res <- m_step_objective_cpp(theta_vec, x, tau_bar, G, d, nu, lambda)
-  r_res <- PMvMF:::.m_step_objective_R(theta_vec, x, tau_bar, G, d, nu, lambda)
-  pass <- compare_results(
-    sprintf("m_step_objective (lambda=%.1f)", lambda),
-    cpp_res,
-    r_res
-  )
-  all_pass <- all_pass && pass
+for (delta_order in c(1L, 2L)) {
+  for (lambda in c(0, 0.1)) {
+    cpp_res <- m_step_objective_cpp(
+      theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma
+    )
+    r_res <- PMvMF:::.m_step_objective_R(
+      theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma
+    )
+    pass <- compare_results(
+      sprintf("m_step_objective (delta=%d, lambda=%.1f)", delta_order, lambda),
+      cpp_res,
+      r_res
+    )
+    all_pass <- all_pass && pass
+  }
 }
 
 # Test 10: m_step_gradient_cpp vs .m_step_gradient_R
+# At delta_order = 2 the C++ gradient is analytical while the R reference
+# uses central finite differences, so agreement is capped at FD accuracy.
 cat("\n")
-for (lambda in c(0, 0.1)) {
-  cpp_res <- m_step_gradient_cpp(theta_vec, x, tau_bar, G, d, nu, lambda)
-  r_res <- PMvMF:::.m_step_gradient_R(theta_vec, x, tau_bar, G, d, nu, lambda)
-  pass <- compare_results(
-    sprintf("m_step_gradient (lambda=%.1f)", lambda),
-    cpp_res,
-    r_res
-  )
-  all_pass <- all_pass && pass
+for (delta_order in c(1L, 2L)) {
+  for (lambda in c(0, 0.1)) {
+    cpp_res <- m_step_gradient_cpp(
+      theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma
+    )
+    r_res <- PMvMF:::.m_step_gradient_R(
+      theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma
+    )
+    pass <- compare_results(
+      sprintf("m_step_gradient (delta=%d, lambda=%.1f)", delta_order, lambda),
+      cpp_res,
+      r_res,
+      tol = if (delta_order == 2) 1e-6 else 1e-10
+    )
+    all_pass <- all_pass && pass
+  }
 }
 
 # Test 11: m_step_cpp vs .m_step_R
@@ -209,32 +240,39 @@ cat("\n")
 # Use smaller dataset for speed
 x_small <- x[1:10, ]
 tau_bar_small <- tau_bar[1:10, ]
-for (lambda in c(0, 0.1)) {
-  cpp_res <- m_step_cpp(
-    x_small,
-    tau_bar_small,
-    theta,
-    nu,
-    lambda,
-    maxiter = 10,
-    reltol = 1e-4
-  )
-  r_res <- PMvMF:::.m_step_R(
-    x_small,
-    tau_bar_small,
-    theta,
-    nu,
-    lambda,
-    maxiter = 10,
-    reltol = 1e-4
-  )
-  pass <- compare_results(
-    sprintf("m_step (lambda=%.1f)", lambda),
-    cpp_res,
-    r_res,
-    tol = 1e-3
-  )
-  all_pass <- all_pass && pass
+gamma_small <- gamma[1:10, ]
+for (delta_order in c(1L, 2L)) {
+  for (lambda in c(0, 0.1)) {
+    cpp_res <- m_step_cpp(
+      x_small,
+      tau_bar_small,
+      theta,
+      nu,
+      lambda,
+      delta_order,
+      gamma_small,
+      maxiter = 10,
+      reltol = 1e-4
+    )
+    r_res <- PMvMF:::.m_step_R(
+      x_small,
+      tau_bar_small,
+      theta,
+      nu,
+      lambda,
+      delta_order,
+      gamma_small,
+      maxiter = 10,
+      reltol = 1e-4
+    )
+    pass <- compare_results(
+      sprintf("m_step (delta=%d, lambda=%.1f)", delta_order, lambda),
+      cpp_res,
+      r_res,
+      tol = 1e-3
+    )
+    all_pass <- all_pass && pass
+  }
 }
 
 cat("\n=== Testing ELBO Functions ===\n\n")
@@ -281,6 +319,7 @@ cpp_functions <- c(
   "lH_cpp",
   "A_p_cpp",
   "A_p_prime_cpp",
+  "A_p_double_prime_cpp",
   "kl_dirichlet_cpp",
   "delta_correction_cpp",
   "gamma_objective_cpp",

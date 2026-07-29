@@ -1,5 +1,12 @@
 - [DONE] fix summary and check all the methods
 - [DONE] Review whether to keep exported utility functions: canonical_to_mean, mu_update, kappa_update — removed from package (unused internally)
-- Implement analytical gradient for second-order correction if needed in gamma_gradient_cpp
-- [LS] Use emEM initialization strategy: run several (say 10 iterations) short EM runs (em), then select the best and continue with a full EM (EM) (say max 1000 iterations)
-- [LS] I suggest renaming the main function pm_movMF() to PMvMF() or pmvmf(). Using the same name for both the package and its main function makes it easier for potential users.
+- [DONE] Implement analytical gradient for second-order correction if needed in gamma_gradient_cpp — analytical E-step and M-step correction gradients implemented in C++ (gamma_gradient_cpp, m_step_objective_cpp, m_step_gradient_cpp, m_step_cpp all delta_order-aware; new A_p_double_prime_cpp helper); validated against R FD references and FD of the C++ objectives
+- Known limitation (pre-existing, applies to both delta orders): for kappa_bar < nu, lH_cpp uses movMF's asymptotic series while gradients use the exact Perron-CF A_p, so BFGS objective/gradient consistency caps at ~1e-6 relative in that regime (relevant for high-d data, e.g. d = 256 embeddings)
+- [DONE] Use emEM initialization strategy: run several (say 10 iterations) short EM runs (em), then select the best and continue with a full EM (EM) (say max 1000 iterations)
+- [DONE] Renamed main function pm_movMF() to PMvMF(). Using the same name for both the package and its main function makes it easier for potential users.
+- [DONE] Changed cv_lambda to cv_PMvMF to reflect that both G and lambda are tuned
+- [DONE] Changed control_PMmovMF() to control_PMvMF()
+- [DONE] Changed default delta_order=2
+- [DONE] Changed predict.pm_movMF() to predict.PMvMF() (and all other S3 methods: print, summary, logLik). Backward-compatible wrappers kept for pm_movMF class.
+- [DONE] In cv_PMvMF, added use_1se argument (default FALSE) to refit best_fit with lambda_1se instead of lambda_best
+- [DONE] Added parallel fold execution in cv_PMvMF (parallel + ncores arguments, using base R parallel package)

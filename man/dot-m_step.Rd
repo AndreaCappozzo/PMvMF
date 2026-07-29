@@ -4,7 +4,17 @@
 \alias{.m_step}
 \title{M-step: Update component parameters}
 \usage{
-.m_step(x, tau_bar, n, d, do_kappa, lambda = 0, verbose = FALSE)
+.m_step(
+  x,
+  tau_bar,
+  n,
+  d,
+  do_kappa,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL,
+  verbose = FALSE
+)
 }
 \arguments{
 \item{x}{Data matrix (n x d)}
@@ -19,6 +29,11 @@
 
 \item{lambda}{Ridge penalty coefficient (default 0, no penalty)}
 
+\item{delta_order}{Order of delta-method approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G), required when
+\code{delta_order = 2}}
+
 \item{verbose}{Logical; print warnings if TRUE}
 }
 \value{
@@ -29,10 +44,14 @@ For fixed variational posteriors (specifically the expected memberships
 tau_bar), update the component canonical parameters by maximizing the
 expected log-likelihood portion of the ELBO, with optional ridge penalty.
 
-Under the plug-in approximation:
+When \code{delta_order = 1} (plug-in approximation):
 \deqn{\sum_i [\bar{\theta}_i' x_i - \log H(||\bar{\theta}_i||)] - \lambda/2 \sum_g ||\theta_g||^2}
 
-The gradient is:
-\deqn{\nabla_{\theta_g} = \sum_i \bar{\tau}_{ig} (x_i - A_p(\bar{\kappa}_i) \bar{\mu}_i) - \lambda \theta_g}
+When \code{delta_order = 2}, the second-order delta-method correction is
+included in the M-step objective so that it is consistent with the ELBO
+being tracked for convergence. This requires \code{gamma} (to compute the
+Dirichlet covariance). Both orders use the C++ BFGS backend; the
+correction and its analytical gradient are implemented in
+\code{m_step_objective_cpp} / \code{m_step_gradient_cpp}.
 }
 \keyword{internal}

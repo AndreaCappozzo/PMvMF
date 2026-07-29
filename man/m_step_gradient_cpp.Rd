@@ -4,7 +4,17 @@
 \alias{m_step_gradient_cpp}
 \title{M-step gradient function}
 \usage{
-m_step_gradient_cpp(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
+m_step_gradient_cpp(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda,
+  delta_order,
+  gamma
+)
 }
 \arguments{
 \item{theta_vec}{Flattened theta parameters (G*d vector, row-major)}
@@ -19,7 +29,12 @@ m_step_gradient_cpp(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
 
 \item{nu}{Order parameter (d/2 - 1)}
 
-\item{lambda}{Ridge penalty coefficient (default 0, no penalty)}
+\item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G); used only when
+delta_order = 2 (pass a 0 x 0 matrix otherwise)}
 }
 \value{
 Gradient vector (G*d, row-major)
@@ -28,4 +43,7 @@ Gradient vector (G*d, row-major)
 Computes the gradient of the negative expected log-likelihood w.r.t. theta
 d/d(theta_g) = sum_i tau_bar_ig * (x_i - A_p(kappa_bar_i) * mu_bar_i)
 Plus the gradient of the ridge penalty: lambda * theta_g
+When delta_order = 2, the analytical gradient of the delta-method
+correction w.r.t. theta is subtracted as well (matching
+m_step_objective_cpp).
 }

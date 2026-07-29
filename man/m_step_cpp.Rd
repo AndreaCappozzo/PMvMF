@@ -9,7 +9,9 @@ m_step_cpp(
   tau_bar,
   theta_init,
   nu,
-  lambda = 0,
+  lambda,
+  delta_order,
+  gamma,
   maxiter = 100L,
   reltol = 1e-06
 )
@@ -23,7 +25,12 @@ m_step_cpp(
 
 \item{nu}{Order parameter (d/2 - 1)}
 
-\item{lambda}{Ridge penalty coefficient (default 0, no penalty)}
+\item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G); used only when
+delta_order = 2 (pass a 0 x 0 matrix otherwise)}
 
 \item{maxiter}{Maximum iterations}
 

@@ -25,5 +25,14 @@ Gradient vector (length G)
 \description{
 Pure R implementation matching \code{gamma_gradient_cpp}.
 Computes the gradient of the negative ELBO w.r.t. z = log(gamma).
+
+When \code{delta_order = 2}, the gradient of the delta-method correction
+term is computed via central finite differences in z-space. The correction
+\eqn{\Delta(\gamma) = (1/2) tr(H_f(\bar\tau) \cdot Cov_q(\gamma))}
+depends on \eqn{\gamma} through both the Hessian evaluation point
+(\eqn{\bar\tau = \gamma/\gamma_0}) and the Dirichlet covariance. The C++
+backend (\code{gamma_gradient_cpp}) implements the analytical gradient
+(requiring \eqn{A_p''}, see \code{A_p_double_prime_cpp}); this numerical
+version is kept as an independent validation reference.
 }
 \keyword{internal}

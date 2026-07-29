@@ -4,7 +4,17 @@
 \alias{.m_step_gradient_R}
 \title{M-step gradient function (R reference)}
 \usage{
-.m_step_gradient_R(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
+.m_step_gradient_R(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL
+)
 }
 \arguments{
 \item{theta_vec}{Flattened theta parameters (G*d vector, row-major)}
@@ -20,6 +30,11 @@
 \item{nu}{Order parameter (d/2 - 1)}
 
 \item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G), required when
+\code{delta_order = 2}}
 }
 \value{
 Gradient vector (G*d, row-major)
@@ -27,5 +42,11 @@ Gradient vector (G*d, row-major)
 \description{
 Pure R implementation matching \code{m_step_gradient_cpp}.
 Computes the gradient of the negative expected log-likelihood.
+
+When \code{delta_order = 2}, the gradient of the delta-method correction
+w.r.t. \code{theta} is computed via central finite differences. The C++
+backend (\code{m_step_gradient_cpp}) implements the analytical gradient
+(requiring \eqn{A_p''}, see \code{A_p_double_prime_cpp}); this numerical
+version is kept as an independent validation reference.
 }
 \keyword{internal}

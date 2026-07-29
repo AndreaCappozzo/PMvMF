@@ -19,7 +19,7 @@
 #' The ridge penalty on \eqn{||\theta_g||^2} is essential for avoiding degenerate
 #' solutions where concentration parameters \eqn{\kappa_g} grow unboundedly. The
 #' penalty coefficient \eqn{\lambda} (default 0.1) can be adjusted via
-#' \code{control_PMmovMF(lambda = ...)}.
+#' \code{control_PMvMF(lambda = ...)}.
 #'
 #' The expected log-likelihood uses a first-order (plug-in) or second-order
 #' (delta-method corrected) approximation for the intractable expectation of
@@ -27,8 +27,8 @@
 #'
 #' @param x Data matrix (n x d) where each row is a unit vector on the hypersphere
 #' @param G Number of mixture components (following mclust convention)
-#' @param control List of control parameters. See \code{\link{control_PMmovMF}} for details.
-#'   Default values are obtained by calling \code{control_PMmovMF()}. Key parameters:
+#' @param control List of control parameters. See \code{\link{control_PMvMF}} for details.
+#'   Default values are obtained by calling \code{control_PMvMF()}. Key parameters:
 #'   \itemize{
 #'     \item{\code{alpha}}: Dirichlet prior hyperparameters
 #'     \item{\code{lambda}}: Ridge penalty coefficient (default 0.1)
@@ -99,7 +99,7 @@
 pm_movMF <- function(
   x,
   G,
-  control = control_PMmovMF(),
+  control = control_PMvMF(),
   verbose = FALSE
 ) {
   # Normalize data to ensure unit vectors
@@ -109,7 +109,7 @@ pm_movMF <- function(
   d <- ncol(x)
 
   # Merge user-provided control parameters with defaults
-  control <- modifyList(control_PMmovMF(), control)
+  control <- modifyList(control_PMvMF(), control)
 
   # Extract control parameters
   maxiter <- control$maxiter
@@ -206,6 +206,8 @@ pm_movMF <- function(
         d = d,
         do_kappa = do_kappa,
         lambda = lambda,
+        delta_order = delta_order,
+        gamma = gamma,
         verbose = verbose
       )
 
@@ -221,6 +223,14 @@ pm_movMF <- function(
       kappa <- theta_result$kappa
       theta <- mu * kappa
 
+      # Track kappa for bounded-ness diagnostics
+      kappa_trace_mat <- .kappa_monitor_R(
+        kappa = kappa,
+        kappa_trace = if (exists("kappa_trace_mat")) kappa_trace_mat else NULL,
+        iter = iter,
+        verbose = verbose
+      )
+
       # Compute regularized ELBO (the VEM objective, tracked for convergence)
       elbo <- .compute_elbo(
         x = x,
@@ -235,7 +245,7 @@ pm_movMF <- function(
 
       # Check convergence
       # rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
-      rel_change = abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
+      rel_change <- abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
 
       if (rel_change < reltol) {
         converged <- TRUE
@@ -367,9 +377,12 @@ pm_movMF <- function(
         G = G,
         iterations = iter,
         converged = converged,
-        elbo_trace = elbo_trace
+        elbo_trace = elbo_trace,
+        kappa_trace = kappa_trace_mat
       )
     }
+    # Reset kappa trace for next start
+    if (exists("kappa_trace_mat")) rm(kappa_trace_mat)
   }
 
   if (verbose) {
@@ -377,6 +390,6 @@ pm_movMF <- function(
     cat(sprintf("Final ELBO: %.4f\n", best_result$elbo))
   }
 
-  class(best_result) <- "pm_movMF"
+  class(best_result) <- c("pm_movMF", "PMvMF")
   return(best_result)
 }

@@ -4,7 +4,17 @@
 \alias{m_step_objective_cpp}
 \title{M-step objective function (for minimization)}
 \usage{
-m_step_objective_cpp(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
+m_step_objective_cpp(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda,
+  delta_order,
+  gamma
+)
 }
 \arguments{
 \item{theta_vec}{Flattened theta parameters (G*d vector, row-major)}
@@ -19,12 +29,20 @@ m_step_objective_cpp(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
 
 \item{nu}{Order parameter (d/2 - 1)}
 
-\item{lambda}{Ridge penalty coefficient (default 0, no penalty)}
+\item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G); used only when
+delta_order = 2 (pass a 0 x 0 matrix otherwise)}
 }
 \value{
 Negative log-likelihood plus penalty (scalar)
 }
 \description{
-Computes the negative expected log-likelihood portion of ELBO
-using the plug-in approximation, plus ridge penalty on theta norms.
+Computes the negative expected log-likelihood portion of ELBO, plus ridge
+penalty on theta norms. With delta_order = 1 this is the plug-in
+approximation; with delta_order = 2 the second-order delta-method
+correction is subtracted from each observation's log-likelihood term,
+keeping the M-step consistent with the corrected ELBO.
 }
