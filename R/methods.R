@@ -1,11 +1,11 @@
-#' Predict method for pm_movMF objects
+#' Predict method for PMvMF objects
 #'
 #' @description
 #' Computes membership weights for new observations using the fitted
 #' partial membership vMF model. For new data, the variational Dirichlet
 #' parameters are optimized to maximize the ELBO.
 #'
-#' @param object A pm_movMF object returned by pm_movMF
+#' @param object A PMvMF or pm_movMF object
 #' @param newdata Optional new data matrix (n x d). If missing, uses training data
 #' @param ... Additional arguments (currently unused)
 #' @return List with components:
@@ -14,7 +14,7 @@
 #'     \code{tau[i,g] = gamma[i,g] / sum(gamma[i,])}}
 #'   \item{theta_i}{Observation-level canonical parameters matrix (n x d)}
 #' @export
-predict.pm_movMF <- function(object, newdata, ...) {
+predict.PMvMF <- function(object, newdata, ...) {
   if (missing(newdata)) {
     # Use the stored values from fitting
     gamma <- object$gamma
@@ -74,16 +74,19 @@ predict.pm_movMF <- function(object, newdata, ...) {
   return(list(gamma = gamma, tau = tau, theta_i = theta_i))
 }
 
-#' Print method for pm_movMF objects
+#' @rdname predict.PMvMF
+#' @export
+predict.pm_movMF <- function(object, newdata, ...) {
+  predict.PMvMF(object, newdata, ...)
+}
+
+#' Print method for PMvMF objects
 #'
-#' @param x A pm_movMF object
+#' @param x A PMvMF or pm_movMF object
 #' @param ... Additional arguments passed to print
 #' @export
-print.pm_movMF <- function(x, ...) {
-  txt <- paste0("'pm_movMF' partial membership model object: ")
-
+print.PMvMF <- function(x, ...) {
   txt <- paste0(
-    txt,
     x$G,
     "-component partial membership von Mises-Fisher model"
   )
@@ -109,12 +112,18 @@ print.pm_movMF <- function(x, ...) {
   invisible(x)
 }
 
-#' Summary method for pm_movMF objects
+#' @rdname print.PMvMF
+#' @export
+print.pm_movMF <- function(x, ...) {
+  print.PMvMF(x, ...)
+}
+
+#' Summary method for PMvMF objects
 #'
-#' @param object A pm_movMF object
+#' @param object A PMvMF or pm_movMF object
 #' @param ... Additional arguments (currently unused)
 #' @export
-summary.pm_movMF <- function(object, ...) {
+summary.PMvMF <- function(object, ...) {
   # Compute MAP classification from expected tau
   classification <- apply(object$tau, 1, which.max)
 
@@ -152,18 +161,24 @@ summary.pm_movMF <- function(object, ...) {
     delta_order = object$control$delta_order
   )
 
-  class(result) <- "summary.pm_movMF"
+  class(result) <- "summary.PMvMF"
 
   return(result)
 }
 
-#' Print method for summary.pm_movMF objects
+#' @rdname summary.PMvMF
+#' @export
+summary.pm_movMF <- function(object, ...) {
+  summary.PMvMF(object, ...)
+}
+
+#' Print method for summary.PMvMF objects
 #'
-#' @param x A summary.pm_movMF object
+#' @param x A summary.PMvMF object
 #' @param digits Number of digits to print
 #' @param ... Additional arguments passed to print
 #' @export
-print.summary.pm_movMF <- function(x, digits = getOption("digits"), ...) {
+print.summary.PMvMF <- function(x, digits = getOption("digits"), ...) {
   cat(paste(rep("-", 70), collapse = ""), "\n")
   cat("Partial Membership von Mises-Fisher Model (Variational EM)")
   cat("\n")
@@ -207,23 +222,35 @@ print.summary.pm_movMF <- function(x, digits = getOption("digits"), ...) {
   invisible(x)
 }
 
-#' Extract log-likelihood from pm_movMF objects
+#' @rdname print.summary.PMvMF
+#' @export
+print.summary.pm_movMF <- function(x, ...) {
+  print.summary.PMvMF(x, ...)
+}
+
+#' Extract log-likelihood from PMvMF objects
 #'
 #' @description
-#' Returns the ELBO (Evidence Lower Bound) from a fitted pm_movMF model.
+#' Returns the ELBO (Evidence Lower Bound) from a fitted PMvMF model.
 #' For variational inference, the ELBO is a lower bound on the marginal
 #' log-likelihood.
 #'
-#' @param object A pm_movMF object
+#' @param object A PMvMF or pm_movMF object
 #' @param ... Additional arguments (currently unused)
 #' @return The ELBO value with degrees of freedom attribute
 #' @export
-logLik.pm_movMF <- function(object, ...) {
+logLik.PMvMF <- function(object, ...) {
   val <- object$elbo
   attr(val, "df") <- object$G * object$d
   attr(val, "nobs") <- object$n
   class(val) <- "logLik"
   return(val)
+}
+
+#' @rdname logLik.PMvMF
+#' @export
+logLik.pm_movMF <- function(object, ...) {
+  logLik.PMvMF(object, ...)
 }
 
 #' Compute posterior summary statistics for membership weights
@@ -233,7 +260,7 @@ logLik.pm_movMF <- function(object, ...) {
 #' of membership weights, including means, modes (if defined), and
 #' credible intervals.
 #'
-#' @param object A pm_movMF object
+#' @param object A PMvMF or pm_movMF object
 #' @param prob Probability level for credible intervals (default: 0.95)
 #' @return List with:
 #'   \item{mean}{Matrix of posterior means (n x G)}
@@ -243,8 +270,8 @@ logLik.pm_movMF <- function(object, ...) {
 #' @importFrom stats qbeta sd
 #' @export
 posterior_summary <- function(object, prob = 0.95) {
-  if (!inherits(object, "pm_movMF")) {
-    stop("object must be of class 'pm_movMF'")
+  if (!inherits(object, "PMvMF") && !inherits(object, "pm_movMF")) {
+    stop("object must be of class 'PMvMF' or 'pm_movMF'")
   }
 
   gamma <- object$gamma

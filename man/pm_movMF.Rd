@@ -4,15 +4,15 @@
 \alias{pm_movMF}
 \title{Variational EM for Partial Membership von Mises-Fisher Distributions}
 \usage{
-pm_movMF(x, G, control = control_PMmovMF(), verbose = FALSE)
+pm_movMF(x, G, control = control_PMvMF(), verbose = FALSE)
 }
 \arguments{
 \item{x}{Data matrix (n x d) where each row is a unit vector on the hypersphere}
 
 \item{G}{Number of mixture components (following mclust convention)}
 
-\item{control}{List of control parameters. See \code{\link{control_PMmovMF}} for details.
-Default values are obtained by calling \code{control_PMmovMF()}. Key parameters:
+\item{control}{List of control parameters. See \code{\link{control_PMvMF}} for details.
+Default values are obtained by calling \code{control_PMvMF()}. Key parameters:
 \itemize{
 \item{\code{alpha}}: Dirichlet prior hyperparameters
 \item{\code{lambda}}: Ridge penalty coefficient (default 0.1)
@@ -74,7 +74,7 @@ The regularized ELBO for observation \eqn{i} is:
 The ridge penalty on \eqn{||\theta_g||^2} is essential for avoiding degenerate
 solutions where concentration parameters \eqn{\kappa_g} grow unboundedly. The
 penalty coefficient \eqn{\lambda} (default 0.1) can be adjusted via
-\code{control_PMmovMF(lambda = ...)}.
+\code{control_PMvMF(lambda = ...)}.
 
 The expected log-likelihood uses a first-order (plug-in) or second-order
 (delta-method corrected) approximation for the intractable expectation of

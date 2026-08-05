@@ -4,7 +4,17 @@
 \alias{.m_step_objective_R}
 \title{M-step objective function (R reference)}
 \usage{
-.m_step_objective_R(theta_vec, x, tau_bar, G, d, nu, lambda = 0)
+.m_step_objective_R(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL
+)
 }
 \arguments{
 \item{theta_vec}{Flattened theta parameters (G*d vector, row-major)}
@@ -20,6 +30,11 @@
 \item{nu}{Order parameter (d/2 - 1)}
 
 \item{lambda}{Ridge penalty coefficient}
+
+\item{delta_order}{Order of delta approximation (1 or 2)}
+
+\item{gamma}{Variational Dirichlet parameters (n x G), required when
+\code{delta_order = 2}}
 }
 \value{
 Negative log-likelihood plus penalty (scalar)
@@ -27,5 +42,11 @@ Negative log-likelihood plus penalty (scalar)
 \description{
 Pure R implementation matching \code{m_step_objective_cpp}.
 Computes the negative expected log-likelihood plus ridge penalty.
+
+When \code{delta_order = 2}, the second-order delta-method correction
+is included in the objective. This makes the M-step consistent with the
+corrected ELBO being tracked for convergence. The correction depends on
+\code{theta} (through the Hessian of log H) and on \code{gamma} (through
+the Dirichlet covariance); \code{gamma} is held fixed during the M-step.
 }
 \keyword{internal}

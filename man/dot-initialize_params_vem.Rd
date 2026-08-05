@@ -11,7 +11,7 @@
   G,
   alpha,
   start = "p",
-  control = control_PMmovMF()
+  control = control_PMvMF()
 )
 }
 \arguments{

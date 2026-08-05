@@ -46,7 +46,7 @@
   G,
   alpha,
   start = "p",
-  control = control_PMmovMF()
+  control = control_PMvMF()
 ) {
   # Get kappa solver from control
   solve_kappa_obj <- movMF:::get_solve_kappa(control$kappa_method)
@@ -126,7 +126,7 @@
 #' @param alpha Dirichlet prior hyperparameters (length G)
 #' @param nu Order parameter (d/2 - 1)
 #' @param delta_order Order of delta-method approximation (1 or 2)
-#' @param control List of control parameters from control_PMmovMF()
+#' @param control List of control parameters from control_PMvMF()
 #' @return Updated gamma matrix (n x G)
 #' @keywords internal
 .e_step <- function(
@@ -136,7 +136,7 @@
   alpha,
   nu,
   delta_order = 1L,
-  control = control_PMmovMF()
+  control = control_PMvMF()
 ) {
   # Optimize gamma using vectorized C++ implementation
   gamma_new <- e_step_all_cpp(
@@ -160,11 +160,15 @@
 #' tau_bar), update the component canonical parameters by maximizing the
 #' expected log-likelihood portion of the ELBO, with optional ridge penalty.
 #'
-#' Under the plug-in approximation:
+#' When \code{delta_order = 1} (plug-in approximation):
 #' \deqn{\sum_i [\bar{\theta}_i' x_i - \log H(||\bar{\theta}_i||)] - \lambda/2 \sum_g ||\theta_g||^2}
 #'
-#' The gradient is:
-#' \deqn{\nabla_{\theta_g} = \sum_i \bar{\tau}_{ig} (x_i - A_p(\bar{\kappa}_i) \bar{\mu}_i) - \lambda \theta_g}
+#' When \code{delta_order = 2}, the second-order delta-method correction is
+#' included in the M-step objective so that it is consistent with the ELBO
+#' being tracked for convergence. This requires \code{gamma} (to compute the
+#' Dirichlet covariance). Both orders use the C++ BFGS backend; the
+#' correction and its analytical gradient are implemented in
+#' \code{m_step_objective_cpp} / \code{m_step_gradient_cpp}.
 #'
 #' @param x Data matrix (n x d)
 #' @param tau_bar Expected membership weights (n x G)
@@ -172,10 +176,23 @@
 #' @param d Number of dimensions
 #' @param do_kappa Function to compute kappa (used for initialization)
 #' @param lambda Ridge penalty coefficient (default 0, no penalty)
+#' @param delta_order Order of delta-method approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G), required when
+#'   \code{delta_order = 2}
 #' @param verbose Logical; print warnings if TRUE
 #' @return List with mu and kappa, or NULL if degenerate
 #' @keywords internal
-.m_step <- function(x, tau_bar, n, d, do_kappa, lambda = 0, verbose = FALSE) {
+.m_step <- function(
+  x,
+  tau_bar,
+  n,
+  d,
+  do_kappa,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL,
+  verbose = FALSE
+) {
   G <- ncol(tau_bar)
   nu <- d / 2 - 1
 
@@ -195,13 +212,20 @@
   kappa_init <- do_kappa(norms, n_eff, d, nu = 0)
   theta_init <- mu_init * kappa_init
 
-  # Optimize using C++ BFGS with ridge penalty
+  if (delta_order == 2L && is.null(gamma)) {
+    stop("gamma must be provided when delta_order = 2")
+  }
+
+  # C++ BFGS for both orders; the second-order correction and its analytical
+  # gradient live in m_step_objective_cpp / m_step_gradient_cpp
   theta_opt <- m_step_cpp(
     x = x,
     tau_bar = tau_bar,
     theta_init = theta_init,
     nu = nu,
     lambda = lambda,
+    delta_order = as.integer(delta_order),
+    gamma = if (is.null(gamma)) matrix(0, 0L, 0L) else gamma,
     maxiter = 100L,
     reltol = 1e-6
   )

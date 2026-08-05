@@ -39,6 +39,24 @@ A_p_prime_cpp <- function(kappa, nu) {
     .Call(`_PMvMF_A_p_prime_cpp`, kappa, nu)
 }
 
+#' Compute second derivative of A_p(kappa)
+#'
+#' Differentiating A_p'(kappa) = 1 - A_p^2 - (d-1)/kappa * A_p gives
+#'   A_p''(kappa) = -2 A_p A_p' - (d-1)/kappa * A_p' + (d-1)/kappa^2 * A_p
+#' but the last two terms cancel catastrophically when kappa << d. Using the
+#' three-term Bessel recurrence, A_p(kappa; nu) * A_p(kappa; nu+1)
+#' = 1 - (d/kappa) * A_p(kappa; nu), the difference collapses to the stable
+#'   A_p''(kappa) = -2 A_p A_p' - (d-1)/kappa * A_p * (R2 - A_p)
+#' with R2 = I_{nu+2}/I_{nu+1} = A_p(kappa; nu+1).
+#' Needed by the analytical gradients of the second-order delta correction.
+#'
+#' @param kappa Concentration parameter
+#' @param nu Order parameter (d/2 - 1)
+#' @return A_p''(kappa)
+A_p_double_prime_cpp <- function(kappa, nu) {
+    .Call(`_PMvMF_A_p_double_prime_cpp`, kappa, nu)
+}
+
 #' Compute KL divergence between two Dirichlet distributions
 #'
 #' KL(Dir(gamma) || Dir(alpha)) in closed form
@@ -114,8 +132,11 @@ e_step_all_cpp <- function(x, theta, gamma_init, alpha, nu, delta_order, maxiter
 
 #' M-step objective function (for minimization)
 #'
-#' Computes the negative expected log-likelihood portion of ELBO
-#' using the plug-in approximation, plus ridge penalty on theta norms.
+#' Computes the negative expected log-likelihood portion of ELBO, plus ridge
+#' penalty on theta norms. With delta_order = 1 this is the plug-in
+#' approximation; with delta_order = 2 the second-order delta-method
+#' correction is subtracted from each observation's log-likelihood term,
+#' keeping the M-step consistent with the corrected ELBO.
 #'
 #' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 #' @param x Data matrix (n x d)
@@ -123,10 +144,13 @@ e_step_all_cpp <- function(x, theta, gamma_init, alpha, nu, delta_order, maxiter
 #' @param G Number of components
 #' @param d Number of dimensions
 #' @param nu Order parameter (d/2 - 1)
-#' @param lambda Ridge penalty coefficient (default 0, no penalty)
+#' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G); used only when
+#'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 #' @return Negative log-likelihood plus penalty (scalar)
-m_step_objective_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0.0) {
-    .Call(`_PMvMF_m_step_objective_cpp`, theta_vec, x, tau_bar, G, d, nu, lambda)
+m_step_objective_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma) {
+    .Call(`_PMvMF_m_step_objective_cpp`, theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma)
 }
 
 #' M-step gradient function
@@ -134,6 +158,9 @@ m_step_objective_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0.0) 
 #' Computes the gradient of the negative expected log-likelihood w.r.t. theta
 #' d/d(theta_g) = sum_i tau_bar_ig * (x_i - A_p(kappa_bar_i) * mu_bar_i)
 #' Plus the gradient of the ridge penalty: lambda * theta_g
+#' When delta_order = 2, the analytical gradient of the delta-method
+#' correction w.r.t. theta is subtracted as well (matching
+#' m_step_objective_cpp).
 #'
 #' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 #' @param x Data matrix (n x d)
@@ -141,10 +168,13 @@ m_step_objective_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0.0) 
 #' @param G Number of components
 #' @param d Number of dimensions
 #' @param nu Order parameter (d/2 - 1)
-#' @param lambda Ridge penalty coefficient (default 0, no penalty)
+#' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G); used only when
+#'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 #' @return Gradient vector (G*d, row-major)
-m_step_gradient_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0.0) {
-    .Call(`_PMvMF_m_step_gradient_cpp`, theta_vec, x, tau_bar, G, d, nu, lambda)
+m_step_gradient_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma) {
+    .Call(`_PMvMF_m_step_gradient_cpp`, theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma)
 }
 
 #' M-step using BFGS optimizer
@@ -153,12 +183,15 @@ m_step_gradient_cpp <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0.0) {
 #' @param tau_bar Expected membership weights (n x G)
 #' @param theta_init Initial theta parameters (G x d)
 #' @param nu Order parameter (d/2 - 1)
-#' @param lambda Ridge penalty coefficient (default 0, no penalty)
+#' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G); used only when
+#'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 #' @param maxiter Maximum iterations
 #' @param reltol Relative tolerance
 #' @return Optimized theta matrix (G x d)
-m_step_cpp <- function(x, tau_bar, theta_init, nu, lambda = 0.0, maxiter = 100L, reltol = 1e-6) {
-    .Call(`_PMvMF_m_step_cpp`, x, tau_bar, theta_init, nu, lambda, maxiter, reltol)
+m_step_cpp <- function(x, tau_bar, theta_init, nu, lambda, delta_order, gamma, maxiter = 100L, reltol = 1e-6) {
+    .Call(`_PMvMF_m_step_cpp`, x, tau_bar, theta_init, nu, lambda, delta_order, gamma, maxiter, reltol)
 }
 
 #' Compute expected log-likelihood only (for BIC computation)

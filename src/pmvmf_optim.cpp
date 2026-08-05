@@ -9,6 +9,7 @@ using namespace arma;
 double lH_cpp(double kappa, double nu);
 double A_p_cpp(double kappa, double nu);
 double A_p_prime_cpp(double kappa, double nu);
+double A_p_double_prime_cpp(double kappa, double nu);
 
 // ---------------------------------------------------------------------------
 // Robust lH and A_p implementations mirroring movMF:::lH and movMF:::A
@@ -71,12 +72,11 @@ double lH_cpp(double kappa, double nu) {
     return y_asym;
   }
 
-  // When kappa < nu the scaled Bessel I_nu(kappa) inevitably underflows and
-  // R::bessel_i emits a "precision lost" warning even if we catch the result.
-  // The asymptotic series is accurate here, so bypass Bessel entirely.
-  if (kappa < nu) {
-    return y_asym;
-  }
+  // Note: we no longer shortcut to y_asym when kappa < nu.  The asymptotic
+  // series is less accurate than Bessel near kappa ~ nu, and using it here
+  // makes lH inconsistent with A_p_cpp (Perron CF).  The Bessel branch below
+  // already falls back to y_asym when log(bessel_i) is not finite (genuine
+  // underflow for very large nu), so removing the shortcut is safe.
 
   if (y_asym > 349.75) {
     // Intermediate large value: use scaled Bessel with overflow guard
@@ -157,7 +157,7 @@ double A_p_cpp(double kappa, double nu) {
 // [[Rcpp::export]]
 double A_p_prime_cpp(double kappa, double nu) {
   if (kappa < 1e-10) {
-    return 1.0 / (2.0 * nu + 3.0);  // Limiting value as kappa -> 0
+    return 1.0 / (2.0 * (nu + 1.0));  // Limiting value A_p'(0) = 1/d
   }
 
   double A_p = A_p_cpp(kappa, nu);
@@ -165,6 +165,37 @@ double A_p_prime_cpp(double kappa, double nu) {
 
   // A''(kappa) = 1 - A_p^2 - (d-1)/kappa * A_p
   return 1.0 - A_p * A_p - (d - 1.0) / kappa * A_p;
+}
+
+//' Compute second derivative of A_p(kappa)
+//'
+//' Differentiating A_p'(kappa) = 1 - A_p^2 - (d-1)/kappa * A_p gives
+//'   A_p''(kappa) = -2 A_p A_p' - (d-1)/kappa * A_p' + (d-1)/kappa^2 * A_p
+//' but the last two terms cancel catastrophically when kappa << d. Using the
+//' three-term Bessel recurrence, A_p(kappa; nu) * A_p(kappa; nu+1)
+//' = 1 - (d/kappa) * A_p(kappa; nu), the difference collapses to the stable
+//'   A_p''(kappa) = -2 A_p A_p' - (d-1)/kappa * A_p * (R2 - A_p)
+//' with R2 = I_{nu+2}/I_{nu+1} = A_p(kappa; nu+1).
+//' Needed by the analytical gradients of the second-order delta correction.
+//'
+//' @param kappa Concentration parameter
+//' @param nu Order parameter (d/2 - 1)
+//' @return A_p''(kappa)
+// [[Rcpp::export]]
+double A_p_double_prime_cpp(double kappa, double nu) {
+  const double d = 2.0 * (nu + 1.0);  // dimension p
+
+  if (kappa < 1e-6) {
+    // Small-argument series (twice-differentiated A_p series)
+    return -6.0 * kappa / (d * d * (d + 2.0))
+         + 40.0 * std::pow(kappa, 3.0) / (d * d * d * (d + 2.0) * (d + 4.0));
+  }
+
+  double A_p = A_p_cpp(kappa, nu);        // I_{nu+1} / I_nu
+  double R2  = A_p_cpp(kappa, nu + 1.0);  // I_{nu+2} / I_{nu+1}
+  double A_pp = A_p_prime_cpp(kappa, nu);
+
+  return -2.0 * A_p * A_pp - (d - 1.0) / kappa * A_p * (R2 - A_p);
 }
 
 //' Compute KL divergence between two Dirichlet distributions
@@ -209,7 +240,20 @@ double delta_correction_cpp(const arma::mat& theta,
   double kappa_bar = arma::norm(theta_bar, 2);
 
   if (kappa_bar < 1e-10) {
-    return 0.0;
+    // At kappa_bar = 0, M(0) = I_d/d, so Hess = S/d and Delta = tr(CS)/(2d)
+    double d = 2.0 * (nu + 1.0);
+    arma::mat S = theta * theta.t();
+    double denom_cov = gamma0 * gamma0 * (gamma0 + 1.0);
+    double trace_CS = 0.0;
+    for (int g = 0; g < G; g++) {
+      for (int h = 0; h < G; h++) {
+        double cov_gh = (g == h)
+          ? gamma(g) * (gamma0 - gamma(g)) / denom_cov
+          : -gamma(g) * gamma(h) / denom_cov;
+        trace_CS += cov_gh * S(g, h);
+      }
+    }
+    return 0.5 / d * trace_CS;
   }
 
   // Compute A'(kappa) and A''(kappa)
@@ -272,6 +316,207 @@ double delta_correction_cpp(const arma::mat& theta,
   return 0.5 * trace_term;
 }
 
+// ---------------------------------------------------------------------------
+// Analytical gradients of the delta-method correction
+//
+// The per-observation correction is
+//   Delta = (1/2) sum_{g,h} Hess_{gh} Cov_{gh}
+// with (kb = ||theta_bar||, mu_bar = theta_bar/kb, p_g = theta_g' mu_bar,
+// S_{gh} = theta_g' theta_h)
+//   Hess_{gh} = A_p'(kb) p_g p_h + (A_p(kb)/kb) (S_{gh} - p_g p_h)
+//   Cov_{gh}  = gamma_g (delta_{gh} gamma0 - gamma_h) / (gamma0^2 (gamma0+1)).
+//
+// Differentiating Hess w.r.t. either gamma (E-step, through tau_bar) or
+// theta (M-step) only ever contracts Cov against three patterns:
+//   sum C_{gh} p_g p_h = T1,  sum C_{gh} (S_{gh} - p_g p_h) = T2,
+//   sum C_{gh} p_h (d p_g)   = sum_g q_g (d p_g),  q = C p,
+// so both gradients share the intermediates collected here.
+// ---------------------------------------------------------------------------
+struct DeltaGradParts {
+  double kappa_bar;
+  double A_p;        // A_p(kappa_bar)
+  double A_pp;       // A_p'(kappa_bar)
+  double A_ppp;      // A_p''(kappa_bar)
+  arma::vec mu_bar;  // d
+  arma::vec p;       // G: theta_g' mu_bar
+  arma::mat S;       // G x G: theta theta'
+  arma::mat C;       // G x G: Dirichlet covariance of tau
+  arma::vec q;       // G: C p
+  double T1;         // p' C p
+  double T2;         // tr(C S) - T1
+  double bracket;    // A_p'' T1 + (A_p' kb - A_p)/kb^2 T2 (coef of d kappa_bar)
+  double coef_p;     // A_p' - A_p/kb (coef of the d p_g contractions)
+};
+
+static DeltaGradParts delta_grad_parts(const arma::mat& theta,
+                                       const arma::vec& theta_bar,
+                                       const arma::vec& gamma_i,
+                                       double nu) {
+  int G = gamma_i.n_elem;
+  double gamma0 = arma::sum(gamma_i);
+
+  DeltaGradParts P;
+  P.kappa_bar = arma::norm(theta_bar, 2);
+  P.A_p   = A_p_cpp(P.kappa_bar, nu);
+  P.A_pp  = A_p_prime_cpp(P.kappa_bar, nu);
+  P.A_ppp = A_p_double_prime_cpp(P.kappa_bar, nu);
+
+  P.mu_bar = theta_bar / P.kappa_bar;
+  P.p = theta * P.mu_bar;
+  P.S = theta * theta.t();
+
+  double denom = gamma0 * gamma0 * (gamma0 + 1.0);
+  P.C.set_size(G, G);
+  for (int g = 0; g < G; g++) {
+    for (int h = 0; h < G; h++) {
+      P.C(g, h) = (g == h)
+        ? gamma_i(g) * (gamma0 - gamma_i(g)) / denom
+        : -gamma_i(g) * gamma_i(h) / denom;
+    }
+  }
+
+  P.q  = P.C * P.p;
+  P.T1 = arma::dot(P.p, P.q);
+  P.T2 = arma::accu(P.C % P.S) - P.T1;
+
+  double kb2 = P.kappa_bar * P.kappa_bar;
+  P.bracket = P.A_ppp * P.T1 + (P.A_pp * P.kappa_bar - P.A_p) / kb2 * P.T2;
+  P.coef_p  = P.A_pp - P.A_p / P.kappa_bar;
+
+  return P;
+}
+
+// d Delta / d gamma (length G) for one observation. gamma acts through both
+// the Hessian evaluation point tau_bar = gamma/gamma0 (Part A) and the
+// Dirichlet covariance (Part B). Handles kappa_bar = 0 via analytic limit.
+static arma::vec delta_correction_grad_gamma(const arma::mat& theta,
+                                             const arma::vec& theta_bar,
+                                             const arma::vec& gamma_i,
+                                             double nu) {
+  int G = gamma_i.n_elem;
+  double gamma0 = arma::sum(gamma_i);
+  double kappa_bar = arma::norm(theta_bar, 2);
+
+  if (kappa_bar < 1e-10) {
+    // At kappa_bar = 0: nabla_v M(0) = 0, so Part A vanishes.
+    // Only Part B remains with Hess = S/d.
+    double d = 2.0 * (nu + 1.0);
+    arma::mat S = theta * theta.t();
+    arma::mat Hess = S / d;
+
+    double D1 = gamma0 * (gamma0 + 1.0);
+    double D2 = gamma0 * D1;
+    arma::vec Hg = Hess * gamma_i;
+    double gHg = arma::dot(gamma_i, Hg);
+    double sum_gHdiag = 0.0;
+    for (int g = 0; g < G; g++) {
+      sum_gHdiag += gamma_i(g) * Hess(g, g);
+    }
+
+    arma::vec grad(G);
+    for (int k = 0; k < G; k++) {
+      grad(k) = 0.5 * (Hess(k, k) / D1
+                        - (2.0 * gamma0 + 1.0) / (D1 * D1) * sum_gHdiag
+                        - 2.0 * Hg(k) / D2
+                        + (3.0 * gamma0 + 2.0) * gamma0 / (D2 * D2) * gHg);
+    }
+    return grad;
+  }
+
+  DeltaGradParts P = delta_grad_parts(theta, theta_bar, gamma_i, nu);
+
+  // Hessian of f at tau_bar (same matrix as in delta_correction_cpp)
+  arma::mat Hess(G, G);
+  for (int g = 0; g < G; g++) {
+    for (int h = 0; h < G; h++) {
+      Hess(g, h) = P.A_pp * P.p(g) * P.p(h)
+                 + P.A_p / P.kappa_bar * (P.S(g, h) - P.p(g) * P.p(h));
+    }
+  }
+
+  // Part A: (1/2) sum_{g,h} Cov_{gh} dHess_{gh}/dgamma_k, using
+  //   d kappa_bar / d gamma_k = (p_k - kappa_bar) / gamma0
+  //   d p_g / d gamma_k       = (S_{gk} - p_g p_k) / (gamma0 kappa_bar)
+  arma::vec Sq = P.S * P.q;
+  arma::vec partA(G);
+  for (int k = 0; k < G; k++) {
+    double dkappa = (P.p(k) - P.kappa_bar) / gamma0;
+    double sum_q_dp = (Sq(k) - P.T1 * P.p(k)) / (gamma0 * P.kappa_bar);
+    partA(k) = 0.5 * P.bracket * dkappa + P.coef_p * sum_q_dp;
+  }
+
+  // Part B: (1/2) sum_{g,h} Hess_{gh} dCov_{gh}/dgamma_k with
+  //   Cov_{gh} = delta_{gh} gamma_g / D1 - gamma_g gamma_h / D2,
+  //   D1 = gamma0 (gamma0+1), D2 = gamma0^2 (gamma0+1)
+  double D1 = gamma0 * (gamma0 + 1.0);
+  double D2 = gamma0 * D1;
+  arma::vec Hg = Hess * gamma_i;
+  double gHg = arma::dot(gamma_i, Hg);
+  double sum_gHdiag = 0.0;
+  for (int g = 0; g < G; g++) {
+    sum_gHdiag += gamma_i(g) * Hess(g, g);
+  }
+
+  arma::vec partB(G);
+  for (int k = 0; k < G; k++) {
+    partB(k) = 0.5 * (Hess(k, k) / D1
+                      - (2.0 * gamma0 + 1.0) / (D1 * D1) * sum_gHdiag
+                      - 2.0 * Hg(k) / D2
+                      + (3.0 * gamma0 + 2.0) * gamma0 / (D2 * D2) * gHg);
+  }
+
+  return partA + partB;
+}
+
+// d Delta / d theta (G x d) for one observation. tau_bar (hence the Hessian
+// evaluation point) moves with theta; the Dirichlet covariance is fixed.
+// Uses (tau_k = tau_i(k))
+//   d kappa_bar / d theta_k = tau_k mu_bar
+//   d p_g / d theta_k       = delta_{gk} mu_bar + (tau_k/kb)(theta_g - p_g mu_bar)
+//   d S_{gh} / d theta_k    = delta_{gk} theta_h + delta_{hk} theta_g.
+// Handles kappa_bar = 0 via analytic limit.
+static arma::mat delta_correction_grad_theta(const arma::mat& theta,
+                                             const arma::vec& theta_bar,
+                                             const arma::vec& tau_i,
+                                             const arma::vec& gamma_i,
+                                             double nu) {
+  int G = theta.n_rows;
+  int d = theta.n_cols;
+  double kappa_bar = arma::norm(theta_bar, 2);
+
+  if (kappa_bar < 1e-10) {
+    // At kappa_bar = 0: nabla_{theta_k} Delta = (1/d)(C theta)_{k.}
+    double gamma0 = arma::sum(gamma_i);
+    double denom = gamma0 * gamma0 * (gamma0 + 1.0);
+    arma::mat C(G, G);
+    for (int g = 0; g < G; g++) {
+      for (int h = 0; h < G; h++) {
+        C(g, h) = (g == h)
+          ? gamma_i(g) * (gamma0 - gamma_i(g)) / denom
+          : -gamma_i(g) * gamma_i(h) / denom;
+      }
+    }
+    return (1.0 / d) * (C * theta);
+  }
+
+  DeltaGradParts P = delta_grad_parts(theta, theta_bar, gamma_i, nu);
+
+  arma::rowvec mu_t = P.mu_bar.t();
+  // sum_g q_g (theta_g - p_g mu_bar)' contracts the d p_g terms
+  arma::rowvec v = P.q.t() * theta - P.T1 * mu_t;
+  // the d S_{gh} terms contract to (A_p/kb) * C theta
+  arma::mat Ctheta = P.C * theta;
+
+  arma::mat grad(G, d);
+  for (int k = 0; k < G; k++) {
+    grad.row(k) = 0.5 * P.bracket * tau_i(k) * mu_t
+                + P.coef_p * (P.q(k) * mu_t + tau_i(k) / P.kappa_bar * v)
+                + P.A_p / P.kappa_bar * Ctheta.row(k);
+  }
+
+  return grad;
+}
+
 //' E-step objective function (for minimization)
 //'
 //' Computes the negative ELBO contribution for observation i:
@@ -310,7 +555,7 @@ double gamma_objective_cpp(const arma::vec& z,
   double ll_term = arma::dot(theta_bar, x_i) - lH_cpp(kappa_bar, nu);
 
   // Add second-order correction if requested
-  if (delta_order == 2 && kappa_bar > 1e-10) {
+  if (delta_order == 2) {
     double correction = delta_correction_cpp(theta, theta_bar, gamma_i, nu);
     ll_term -= correction;  // Subtract because correction is positive
   }
@@ -368,10 +613,6 @@ arma::vec gamma_gradient_cpp(const arma::vec& z,
     grad_ll_tau = theta * x_i;
   }
 
-  // For delta_order = 2, would need additional gradient terms for the correction
-  // This is complex; for now, we use numerical differentiation or first-order only
-  // TODO: Implement analytical gradient for second-order correction if needed
-
   // Gradient w.r.t. gamma of tau_bar
   // tau_bar_k = gamma_k / gamma0
   // d tau_bar_k / d gamma_g = (delta_{kg} * gamma0 - gamma_k) / gamma0^2
@@ -396,6 +637,13 @@ arma::vec gamma_gradient_cpp(const arma::vec& z,
 
   // Total gradient w.r.t. gamma
   arma::vec grad_gamma = grad_ll_gamma - grad_kl_gamma;
+
+  // Analytical gradient of the second-order delta correction. The ELBO
+  // includes -Delta(gamma) (see gamma_objective_cpp), so its gradient is
+  // subtracted.
+  if (delta_order == 2) {
+    grad_gamma -= delta_correction_grad_gamma(theta, theta_bar, gamma_i, nu);
+  }
 
   // Chain rule for z = log(gamma): d f / d z = (d f / d gamma) * gamma
   arma::vec grad_z = grad_gamma % gamma_i;
@@ -518,8 +766,11 @@ arma::mat e_step_all_cpp(const arma::mat& x,
 
 //' M-step objective function (for minimization)
 //'
-//' Computes the negative expected log-likelihood portion of ELBO
-//' using the plug-in approximation, plus ridge penalty on theta norms.
+//' Computes the negative expected log-likelihood portion of ELBO, plus ridge
+//' penalty on theta norms. With delta_order = 1 this is the plug-in
+//' approximation; with delta_order = 2 the second-order delta-method
+//' correction is subtracted from each observation's log-likelihood term,
+//' keeping the M-step consistent with the corrected ELBO.
 //'
 //' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 //' @param x Data matrix (n x d)
@@ -527,15 +778,25 @@ arma::mat e_step_all_cpp(const arma::mat& x,
 //' @param G Number of components
 //' @param d Number of dimensions
 //' @param nu Order parameter (d/2 - 1)
-//' @param lambda Ridge penalty coefficient (default 0, no penalty)
+//' @param lambda Ridge penalty coefficient
+//' @param delta_order Order of delta approximation (1 or 2)
+//' @param gamma Variational Dirichlet parameters (n x G); used only when
+//'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 //' @return Negative log-likelihood plus penalty (scalar)
 // [[Rcpp::export]]
 double m_step_objective_cpp(const arma::vec& theta_vec,
                             const arma::mat& x,
                             const arma::mat& tau_bar,
                             int G, int d, double nu,
-                            double lambda = 0.0) {
+                            double lambda,
+                            int delta_order,
+                            const arma::mat& gamma) {
   int n = x.n_rows;
+
+  if (delta_order == 2 &&
+      (gamma.n_rows != (arma::uword)n || gamma.n_cols != (arma::uword)G)) {
+    Rcpp::stop("m_step_objective_cpp: gamma must be n x G when delta_order = 2");
+  }
 
   // Reshape theta_vec to G x d matrix (row-major order)
   arma::mat theta(G, d);
@@ -555,7 +816,15 @@ double m_step_objective_cpp(const arma::vec& theta_vec,
     arma::vec theta_bar_i = theta.t() * tau_i;
     double kappa_bar_i = arma::norm(theta_bar_i, 2);
 
-    loglik += arma::dot(x_i, theta_bar_i) - lH_cpp(kappa_bar_i, nu);
+    double ll_i = arma::dot(x_i, theta_bar_i) - lH_cpp(kappa_bar_i, nu);
+
+    // Second-order correction: the Hessian depends on theta (optimized);
+    // the Dirichlet covariance depends on gamma (fixed during the M-step)
+    if (delta_order == 2) {
+      ll_i -= delta_correction_cpp(theta, theta_bar_i, gamma.row(i).t(), nu);
+    }
+
+    loglik += ll_i;
   }
 
   // Add ridge penalty: (lambda/2) * sum_g ||theta_g||^2
@@ -580,6 +849,9 @@ double m_step_objective_cpp(const arma::vec& theta_vec,
 //' Computes the gradient of the negative expected log-likelihood w.r.t. theta
 //' d/d(theta_g) = sum_i tau_bar_ig * (x_i - A_p(kappa_bar_i) * mu_bar_i)
 //' Plus the gradient of the ridge penalty: lambda * theta_g
+//' When delta_order = 2, the analytical gradient of the delta-method
+//' correction w.r.t. theta is subtracted as well (matching
+//' m_step_objective_cpp).
 //'
 //' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 //' @param x Data matrix (n x d)
@@ -587,15 +859,25 @@ double m_step_objective_cpp(const arma::vec& theta_vec,
 //' @param G Number of components
 //' @param d Number of dimensions
 //' @param nu Order parameter (d/2 - 1)
-//' @param lambda Ridge penalty coefficient (default 0, no penalty)
+//' @param lambda Ridge penalty coefficient
+//' @param delta_order Order of delta approximation (1 or 2)
+//' @param gamma Variational Dirichlet parameters (n x G); used only when
+//'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 //' @return Gradient vector (G*d, row-major)
 // [[Rcpp::export]]
 arma::vec m_step_gradient_cpp(const arma::vec& theta_vec,
                               const arma::mat& x,
                               const arma::mat& tau_bar,
                               int G, int d, double nu,
-                              double lambda = 0.0) {
+                              double lambda,
+                              int delta_order,
+                              const arma::mat& gamma) {
   int n = x.n_rows;
+
+  if (delta_order == 2 &&
+      (gamma.n_rows != (arma::uword)n || gamma.n_cols != (arma::uword)G)) {
+    Rcpp::stop("m_step_gradient_cpp: gamma must be n x G when delta_order = 2");
+  }
 
   // Reshape theta_vec to G x d matrix
   arma::mat theta(G, d);
@@ -626,6 +908,13 @@ arma::vec m_step_gradient_cpp(const arma::vec& theta_vec,
     for (int g = 0; g < G; g++) {
       grad_theta.row(g) += tau_i(g) * residual.t();
     }
+
+    // Gradient of the second-order correction (subtracted because the
+    // expected log-likelihood includes -Delta_i)
+    if (delta_order == 2) {
+      grad_theta -= delta_correction_grad_theta(theta, theta_bar_i, tau_i,
+                                                gamma.row(i).t(), nu);
+    }
   }
 
   // Add gradient of ridge penalty: d/d(theta_g) of (lambda/2) ||theta_g||^2 = lambda * theta_g
@@ -650,7 +939,10 @@ arma::vec m_step_gradient_cpp(const arma::vec& theta_vec,
 //' @param tau_bar Expected membership weights (n x G)
 //' @param theta_init Initial theta parameters (G x d)
 //' @param nu Order parameter (d/2 - 1)
-//' @param lambda Ridge penalty coefficient (default 0, no penalty)
+//' @param lambda Ridge penalty coefficient
+//' @param delta_order Order of delta approximation (1 or 2)
+//' @param gamma Variational Dirichlet parameters (n x G); used only when
+//'   delta_order = 2 (pass a 0 x 0 matrix otherwise)
 //' @param maxiter Maximum iterations
 //' @param reltol Relative tolerance
 //' @return Optimized theta matrix (G x d)
@@ -659,12 +951,19 @@ arma::mat m_step_cpp(const arma::mat& x,
                      const arma::mat& tau_bar,
                      const arma::mat& theta_init,
                      double nu,
-                     double lambda = 0.0,
+                     double lambda,
+                     int delta_order,
+                     const arma::mat& gamma,
                      int maxiter = 100,
                      double reltol = 1e-6) {
   int G = theta_init.n_rows;
   int d = theta_init.n_cols;
   int Gd = G * d;
+
+  if (delta_order == 2 &&
+      (gamma.n_rows != x.n_rows || gamma.n_cols != (arma::uword)G)) {
+    Rcpp::stop("m_step_cpp: gamma must be n x G when delta_order = 2");
+  }
 
   // Flatten theta to vector (row-major)
   arma::vec z(Gd);
@@ -676,8 +975,10 @@ arma::mat m_step_cpp(const arma::mat& x,
 
   arma::mat H = arma::eye(Gd, Gd);
 
-  double f_old = m_step_objective_cpp(z, x, tau_bar, G, d, nu, lambda);
-  arma::vec grad_old = m_step_gradient_cpp(z, x, tau_bar, G, d, nu, lambda);
+  double f_old = m_step_objective_cpp(z, x, tau_bar, G, d, nu, lambda,
+                                      delta_order, gamma);
+  arma::vec grad_old = m_step_gradient_cpp(z, x, tau_bar, G, d, nu, lambda,
+                                           delta_order, gamma);
 
   for (int iter = 0; iter < maxiter; iter++) {
     double grad_norm = arma::norm(grad_old, 2);
@@ -704,7 +1005,8 @@ arma::mat m_step_cpp(const arma::mat& x,
 
     while (ls_iter < 20) {
       z_new = z + step * p;
-      f_new = m_step_objective_cpp(z_new, x, tau_bar, G, d, nu, lambda);
+      f_new = m_step_objective_cpp(z_new, x, tau_bar, G, d, nu, lambda,
+                                   delta_order, gamma);
 
       if (f_new <= f_old + c1 * step * slope) {
         break;
@@ -717,7 +1019,8 @@ arma::mat m_step_cpp(const arma::mat& x,
       break;
     }
 
-    arma::vec grad_new = m_step_gradient_cpp(z_new, x, tau_bar, G, d, nu, lambda);
+    arma::vec grad_new = m_step_gradient_cpp(z_new, x, tau_bar, G, d, nu, lambda,
+                                             delta_order, gamma);
 
     arma::vec s = z_new - z;
     arma::vec y = grad_new - grad_old;
@@ -786,7 +1089,7 @@ double compute_expected_loglik_cpp(const arma::mat& x,
     double ll_term = arma::dot(theta_bar, x_i) - lH_cpp(kappa_bar, nu);
 
     // Second-order correction
-    if (delta_order == 2 && kappa_bar > 1e-10) {
+    if (delta_order == 2) {
       double correction = delta_correction_cpp(theta, theta_bar, gamma_i, nu);
       ll_term -= correction;
     }
@@ -840,7 +1143,7 @@ double compute_elbo_cpp(const arma::mat& x,
     double ll_term = arma::dot(theta_bar, x_i) - lH_cpp(kappa_bar, nu);
 
     // Second-order correction
-    if (delta_order == 2 && kappa_bar > 1e-10) {
+    if (delta_order == 2) {
       double correction = delta_correction_cpp(theta, theta_bar, gamma_i, nu);
       ll_term -= correction;
     }

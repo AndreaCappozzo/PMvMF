@@ -11,7 +11,7 @@
 #' \describe{
 #'   \item{\code{\link{PMvMF}}}{Fit a partial membership vMF model using vemVEM algorithm}
 #'   \item{\code{\link{pm_movMF}}}{Fit a partial membership vMF model using VEM with random restarts}
-#'   \item{\code{\link{control_PMmovMF}}}{Set control parameters for the VEM algorithm}
+#'   \item{\code{\link{control_PMvMF}}}{Set control parameters for the VEM algorithm}
 #' }
 #'
 #' @section Model Description:

@@ -47,6 +47,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// A_p_double_prime_cpp
+double A_p_double_prime_cpp(double kappa, double nu);
+RcppExport SEXP _PMvMF_A_p_double_prime_cpp(SEXP kappaSEXP, SEXP nuSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< double >::type kappa(kappaSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    rcpp_result_gen = Rcpp::wrap(A_p_double_prime_cpp(kappa, nu));
+    return rcpp_result_gen;
+END_RCPP
+}
 // kl_dirichlet_cpp
 double kl_dirichlet_cpp(const arma::vec& gamma, const arma::vec& alpha);
 RcppExport SEXP _PMvMF_kl_dirichlet_cpp(SEXP gammaSEXP, SEXP alphaSEXP) {
@@ -124,8 +136,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // m_step_objective_cpp
-double m_step_objective_cpp(const arma::vec& theta_vec, const arma::mat& x, const arma::mat& tau_bar, int G, int d, double nu, double lambda);
-RcppExport SEXP _PMvMF_m_step_objective_cpp(SEXP theta_vecSEXP, SEXP xSEXP, SEXP tau_barSEXP, SEXP GSEXP, SEXP dSEXP, SEXP nuSEXP, SEXP lambdaSEXP) {
+double m_step_objective_cpp(const arma::vec& theta_vec, const arma::mat& x, const arma::mat& tau_bar, int G, int d, double nu, double lambda, int delta_order, const arma::mat& gamma);
+RcppExport SEXP _PMvMF_m_step_objective_cpp(SEXP theta_vecSEXP, SEXP xSEXP, SEXP tau_barSEXP, SEXP GSEXP, SEXP dSEXP, SEXP nuSEXP, SEXP lambdaSEXP, SEXP delta_orderSEXP, SEXP gammaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -136,13 +148,15 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type d(dSEXP);
     Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
-    rcpp_result_gen = Rcpp::wrap(m_step_objective_cpp(theta_vec, x, tau_bar, G, d, nu, lambda));
+    Rcpp::traits::input_parameter< int >::type delta_order(delta_orderSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type gamma(gammaSEXP);
+    rcpp_result_gen = Rcpp::wrap(m_step_objective_cpp(theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma));
     return rcpp_result_gen;
 END_RCPP
 }
 // m_step_gradient_cpp
-arma::vec m_step_gradient_cpp(const arma::vec& theta_vec, const arma::mat& x, const arma::mat& tau_bar, int G, int d, double nu, double lambda);
-RcppExport SEXP _PMvMF_m_step_gradient_cpp(SEXP theta_vecSEXP, SEXP xSEXP, SEXP tau_barSEXP, SEXP GSEXP, SEXP dSEXP, SEXP nuSEXP, SEXP lambdaSEXP) {
+arma::vec m_step_gradient_cpp(const arma::vec& theta_vec, const arma::mat& x, const arma::mat& tau_bar, int G, int d, double nu, double lambda, int delta_order, const arma::mat& gamma);
+RcppExport SEXP _PMvMF_m_step_gradient_cpp(SEXP theta_vecSEXP, SEXP xSEXP, SEXP tau_barSEXP, SEXP GSEXP, SEXP dSEXP, SEXP nuSEXP, SEXP lambdaSEXP, SEXP delta_orderSEXP, SEXP gammaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -153,13 +167,15 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type d(dSEXP);
     Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
-    rcpp_result_gen = Rcpp::wrap(m_step_gradient_cpp(theta_vec, x, tau_bar, G, d, nu, lambda));
+    Rcpp::traits::input_parameter< int >::type delta_order(delta_orderSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type gamma(gammaSEXP);
+    rcpp_result_gen = Rcpp::wrap(m_step_gradient_cpp(theta_vec, x, tau_bar, G, d, nu, lambda, delta_order, gamma));
     return rcpp_result_gen;
 END_RCPP
 }
 // m_step_cpp
-arma::mat m_step_cpp(const arma::mat& x, const arma::mat& tau_bar, const arma::mat& theta_init, double nu, double lambda, int maxiter, double reltol);
-RcppExport SEXP _PMvMF_m_step_cpp(SEXP xSEXP, SEXP tau_barSEXP, SEXP theta_initSEXP, SEXP nuSEXP, SEXP lambdaSEXP, SEXP maxiterSEXP, SEXP reltolSEXP) {
+arma::mat m_step_cpp(const arma::mat& x, const arma::mat& tau_bar, const arma::mat& theta_init, double nu, double lambda, int delta_order, const arma::mat& gamma, int maxiter, double reltol);
+RcppExport SEXP _PMvMF_m_step_cpp(SEXP xSEXP, SEXP tau_barSEXP, SEXP theta_initSEXP, SEXP nuSEXP, SEXP lambdaSEXP, SEXP delta_orderSEXP, SEXP gammaSEXP, SEXP maxiterSEXP, SEXP reltolSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -168,9 +184,11 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const arma::mat& >::type theta_init(theta_initSEXP);
     Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< int >::type delta_order(delta_orderSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type gamma(gammaSEXP);
     Rcpp::traits::input_parameter< int >::type maxiter(maxiterSEXP);
     Rcpp::traits::input_parameter< double >::type reltol(reltolSEXP);
-    rcpp_result_gen = Rcpp::wrap(m_step_cpp(x, tau_bar, theta_init, nu, lambda, maxiter, reltol));
+    rcpp_result_gen = Rcpp::wrap(m_step_cpp(x, tau_bar, theta_init, nu, lambda, delta_order, gamma, maxiter, reltol));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -211,14 +229,15 @@ static const R_CallMethodDef CallEntries[] = {
     {"_PMvMF_lH_cpp", (DL_FUNC) &_PMvMF_lH_cpp, 2},
     {"_PMvMF_A_p_cpp", (DL_FUNC) &_PMvMF_A_p_cpp, 2},
     {"_PMvMF_A_p_prime_cpp", (DL_FUNC) &_PMvMF_A_p_prime_cpp, 2},
+    {"_PMvMF_A_p_double_prime_cpp", (DL_FUNC) &_PMvMF_A_p_double_prime_cpp, 2},
     {"_PMvMF_kl_dirichlet_cpp", (DL_FUNC) &_PMvMF_kl_dirichlet_cpp, 2},
     {"_PMvMF_delta_correction_cpp", (DL_FUNC) &_PMvMF_delta_correction_cpp, 4},
     {"_PMvMF_gamma_objective_cpp", (DL_FUNC) &_PMvMF_gamma_objective_cpp, 6},
     {"_PMvMF_gamma_gradient_cpp", (DL_FUNC) &_PMvMF_gamma_gradient_cpp, 6},
     {"_PMvMF_e_step_all_cpp", (DL_FUNC) &_PMvMF_e_step_all_cpp, 8},
-    {"_PMvMF_m_step_objective_cpp", (DL_FUNC) &_PMvMF_m_step_objective_cpp, 7},
-    {"_PMvMF_m_step_gradient_cpp", (DL_FUNC) &_PMvMF_m_step_gradient_cpp, 7},
-    {"_PMvMF_m_step_cpp", (DL_FUNC) &_PMvMF_m_step_cpp, 7},
+    {"_PMvMF_m_step_objective_cpp", (DL_FUNC) &_PMvMF_m_step_objective_cpp, 9},
+    {"_PMvMF_m_step_gradient_cpp", (DL_FUNC) &_PMvMF_m_step_gradient_cpp, 9},
+    {"_PMvMF_m_step_cpp", (DL_FUNC) &_PMvMF_m_step_cpp, 9},
     {"_PMvMF_compute_expected_loglik_cpp", (DL_FUNC) &_PMvMF_compute_expected_loglik_cpp, 5},
     {"_PMvMF_compute_elbo_cpp", (DL_FUNC) &_PMvMF_compute_elbo_cpp, 7},
     {NULL, NULL, 0}

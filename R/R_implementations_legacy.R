@@ -66,13 +66,44 @@
 #' @keywords internal
 .A_p_prime_R <- function(kappa, nu) {
   if (kappa < 1e-10) {
-    return(1 / (2 * nu + 3)) # Limiting value as kappa -> 0
+    return(1 / (2 * (nu + 1))) # Limiting value A_p'(0) = 1/d
   }
 
   A_p <- .A_p_R(kappa, nu)
   d <- 2 * (nu + 1) # dimension p
 
   1 - A_p^2 - (d - 1) / kappa * A_p
+}
+
+#' Compute second derivative of A_p(kappa) (R reference)
+#'
+#' @description
+#' Pure R implementation matching \code{A_p_double_prime_cpp}.
+#' Uses the cancellation-free form
+#' \deqn{A_p''(\kappa) = -2 A_p A_p' - \frac{d-1}{\kappa} A_p (R_2 - A_p)}
+#' with \eqn{R_2 = I_{\nu+2}/I_{\nu+1}}, obtained from the three-term Bessel
+#' recurrence \eqn{A_p R_2 = 1 - (d/\kappa) A_p}. Needed by the analytical
+#' gradients of the second-order delta-method correction.
+#'
+#' @param kappa Concentration parameter
+#' @param nu Order parameter (d/2 - 1)
+#' @return A_p''(kappa)
+#' @keywords internal
+.A_p_double_prime_R <- function(kappa, nu) {
+  d <- 2 * (nu + 1) # dimension p
+
+  if (kappa < 1e-6) {
+    # Small-argument series (twice-differentiated A_p series)
+    return(
+      -6 * kappa / (d^2 * (d + 2)) + 40 * kappa^3 / (d^3 * (d + 2) * (d + 4))
+    )
+  }
+
+  A_p <- .A_p_R(kappa, nu) # I_{nu+1} / I_nu
+  R2 <- .A_p_R(kappa, nu + 1) # I_{nu+2} / I_{nu+1}
+  A_pp <- .A_p_prime_R(kappa, nu)
+
+  -2 * A_p * A_pp - (d - 1) / kappa * A_p * (R2 - A_p)
 }
 
 #' Compute KL divergence between two Dirichlet distributions (R reference)
@@ -117,7 +148,22 @@
   kappa_bar <- sqrt(sum(theta_bar^2))
 
   if (kappa_bar < 1e-10) {
-    return(0.0)
+    # At kappa_bar = 0, M(0) = I_d/d, so Hess = S/d and Delta = tr(CS)/(2d)
+    d_val <- 2 * (nu + 1)
+    theta_prod <- tcrossprod(theta)
+    denom_cov <- gamma0^2 * (gamma0 + 1)
+    trace_CS <- 0
+    for (g in seq_len(G)) {
+      for (h in seq_len(G)) {
+        cov_gh <- if (g == h) {
+          gamma[g] * (gamma0 - gamma[g]) / denom_cov
+        } else {
+          -gamma[g] * gamma[h] / denom_cov
+        }
+        trace_CS <- trace_CS + cov_gh * theta_prod[g, h]
+      }
+    }
+    return(0.5 / d_val * trace_CS)
   }
 
   # Compute A'(kappa) and A''(kappa)
@@ -198,7 +244,7 @@
   ll_term <- sum(theta_bar * x_i) - .lH_R(kappa_bar, nu)
 
   # Add second-order correction if requested
-  if (delta_order == 2 && kappa_bar > 1e-10) {
+  if (delta_order == 2) {
     correction <- .delta_correction_R(theta, theta_bar, gamma_i, nu)
     ll_term <- ll_term - correction
   }
@@ -218,6 +264,15 @@
 #' @description
 #' Pure R implementation matching \code{gamma_gradient_cpp}.
 #' Computes the gradient of the negative ELBO w.r.t. z = log(gamma).
+#'
+#' When \code{delta_order = 2}, the gradient of the delta-method correction
+#' term is computed via central finite differences in z-space. The correction
+#' \eqn{\Delta(\gamma) = (1/2) tr(H_f(\bar\tau) \cdot Cov_q(\gamma))}
+#' depends on \eqn{\gamma} through both the Hessian evaluation point
+#' (\eqn{\bar\tau = \gamma/\gamma_0}) and the Dirichlet covariance. The C++
+#' backend (\code{gamma_gradient_cpp}) implements the analytical gradient
+#' (requiring \eqn{A_p''}, see \code{A_p_double_prime_cpp}); this numerical
+#' version is kept as an independent validation reference.
 #'
 #' @param z Unconstrained parameters (log(gamma))
 #' @param x_i Observation vector (length d)
@@ -240,7 +295,7 @@
   theta_bar <- as.numeric(crossprod(theta, tau_bar))
   kappa_bar <- sqrt(sum(theta_bar^2))
 
-  # Gradient w.r.t. tau_bar of the expected log-likelihood
+  # Gradient w.r.t. tau_bar of the expected log-likelihood (first-order part)
   if (kappa_bar > 1e-10) {
     A_p <- .A_p_R(kappa_bar, nu)
     mu_bar <- theta_bar / kappa_bar
@@ -266,11 +321,44 @@
       gamma0_minus_alpha0 * trigamma_gamma0
   }
 
-  # Total gradient w.r.t. gamma
+  # Total gradient w.r.t. gamma (first-order LL part)
   grad_gamma <- grad_ll_gamma - grad_kl_gamma
 
   # Chain rule for z = log(gamma): d f / d z = (d f / d gamma) * gamma
   grad_z <- grad_gamma * gamma_i
+
+  # --- Second-order correction gradient via central finite differences ---
+  # ELBO_i = LL_first_order - Delta(z) - KL
+  # d(ELBO)/dz needs -d(Delta)/dz, so we subtract the correction gradient.
+  if (delta_order == 2) {
+    eps <- sqrt(.Machine$double.eps)
+    grad_correction_z <- numeric(G)
+
+    for (k in seq_len(G)) {
+      h <- eps * max(1.0, abs(z[k]))
+
+      # Forward perturbation
+      z_plus <- z
+      z_plus[k] <- z[k] + h
+      gamma_plus <- exp(z_plus)
+      tau_plus <- gamma_plus / sum(gamma_plus)
+      theta_bar_plus <- as.numeric(crossprod(theta, tau_plus))
+      corr_plus <- .delta_correction_R(theta, theta_bar_plus, gamma_plus, nu)
+
+      # Backward perturbation
+      z_minus <- z
+      z_minus[k] <- z[k] - h
+      gamma_minus <- exp(z_minus)
+      tau_minus <- gamma_minus / sum(gamma_minus)
+      theta_bar_minus <- as.numeric(crossprod(theta, tau_minus))
+      corr_minus <- .delta_correction_R(theta, theta_bar_minus, gamma_minus, nu)
+
+      grad_correction_z[k] <- (corr_plus - corr_minus) / (2 * h)
+    }
+
+    # Correction is subtracted from ELBO, so its gradient is subtracted
+    grad_z <- grad_z - grad_correction_z
+  }
 
   # Return negative gradient (for minimization)
   -grad_z
@@ -339,6 +427,12 @@
 #' Pure R implementation matching \code{m_step_objective_cpp}.
 #' Computes the negative expected log-likelihood plus ridge penalty.
 #'
+#' When \code{delta_order = 2}, the second-order delta-method correction
+#' is included in the objective. This makes the M-step consistent with the
+#' corrected ELBO being tracked for convergence. The correction depends on
+#' \code{theta} (through the Hessian of log H) and on \code{gamma} (through
+#' the Dirichlet covariance); \code{gamma} is held fixed during the M-step.
+#'
 #' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 #' @param x Data matrix (n x d)
 #' @param tau_bar Expected membership weights (n x G)
@@ -346,9 +440,22 @@
 #' @param d Number of dimensions
 #' @param nu Order parameter (d/2 - 1)
 #' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G), required when
+#'   \code{delta_order = 2}
 #' @return Negative log-likelihood plus penalty (scalar)
 #' @keywords internal
-.m_step_objective_R <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0) {
+.m_step_objective_R <- function(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL
+) {
   n <- nrow(x)
 
   # Reshape theta_vec to G x d matrix (row-major order)
@@ -364,7 +471,15 @@
     theta_bar_i <- as.numeric(crossprod(theta, tau_i))
     kappa_bar_i <- sqrt(sum(theta_bar_i^2))
 
-    loglik <- loglik + sum(x_i * theta_bar_i) - .lH_R(kappa_bar_i, nu)
+    ll_i <- sum(x_i * theta_bar_i) - .lH_R(kappa_bar_i, nu)
+
+    # Second-order correction: subtract (1/2) tr(H_f * Cov_q)
+    # H_f depends on theta (being optimized); Cov_q depends on gamma (fixed)
+    if (delta_order == 2 && !is.null(gamma)) {
+      ll_i <- ll_i - .delta_correction_R(theta, theta_bar_i, gamma[i, ], nu)
+    }
+
+    loglik <- loglik + ll_i
   }
 
   # Add ridge penalty
@@ -386,6 +501,12 @@
 #' Pure R implementation matching \code{m_step_gradient_cpp}.
 #' Computes the gradient of the negative expected log-likelihood.
 #'
+#' When \code{delta_order = 2}, the gradient of the delta-method correction
+#' w.r.t. \code{theta} is computed via central finite differences. The C++
+#' backend (\code{m_step_gradient_cpp}) implements the analytical gradient
+#' (requiring \eqn{A_p''}, see \code{A_p_double_prime_cpp}); this numerical
+#' version is kept as an independent validation reference.
+#'
 #' @param theta_vec Flattened theta parameters (G*d vector, row-major)
 #' @param x Data matrix (n x d)
 #' @param tau_bar Expected membership weights (n x G)
@@ -393,9 +514,22 @@
 #' @param d Number of dimensions
 #' @param nu Order parameter (d/2 - 1)
 #' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G), required when
+#'   \code{delta_order = 2}
 #' @return Gradient vector (G*d, row-major)
 #' @keywords internal
-.m_step_gradient_R <- function(theta_vec, x, tau_bar, G, d, nu, lambda = 0) {
+.m_step_gradient_R <- function(
+  theta_vec,
+  x,
+  tau_bar,
+  G,
+  d,
+  nu,
+  lambda = 0,
+  delta_order = 1L,
+  gamma = NULL
+) {
   n <- nrow(x)
 
   # Reshape theta_vec to G x d matrix
@@ -403,6 +537,7 @@
 
   grad_theta <- matrix(0, nrow = G, ncol = d)
 
+  # --- First-order gradient (analytical) ---
   for (i in seq_len(n)) {
     tau_i <- tau_bar[i, ]
     x_i <- x[i, ]
@@ -428,8 +563,53 @@
     grad_theta <- grad_theta - lambda * theta
   }
 
-  # Flatten to vector (row-major)
+  # Flatten to vector (row-major): this is d(LL_first_order - penalty)/d(theta)
   grad_vec <- as.vector(t(grad_theta))
+
+  # --- Second-order correction gradient via central finite differences ---
+  # The correction sum_i Delta_i depends on theta through H_f.
+  # We compute d(sum_i Delta_i)/d(theta_vec) numerically and subtract it,
+  # since ELBO = LL_first_order - sum_i Delta_i - penalty.
+  if (delta_order == 2 && !is.null(gamma)) {
+    eps <- sqrt(.Machine$double.eps)
+    Gd <- G * d
+    grad_correction <- numeric(Gd)
+
+    for (j in seq_len(Gd)) {
+      h <- eps * max(1.0, abs(theta_vec[j]))
+
+      # Evaluate total correction at theta + h*e_j and theta - h*e_j
+      corr_plus <- 0
+      corr_minus <- 0
+
+      theta_vec_p <- theta_vec
+      theta_vec_p[j] <- theta_vec[j] + h
+      theta_p <- matrix(theta_vec_p, nrow = G, ncol = d, byrow = TRUE)
+
+      theta_vec_m <- theta_vec
+      theta_vec_m[j] <- theta_vec[j] - h
+      theta_m <- matrix(theta_vec_m, nrow = G, ncol = d, byrow = TRUE)
+
+      for (i in seq_len(n)) {
+        tau_i <- tau_bar[i, ]
+
+        theta_bar_p <- as.numeric(crossprod(theta_p, tau_i))
+        kappa_bar_p <- sqrt(sum(theta_bar_p^2))
+        corr_plus <- corr_plus +
+          .delta_correction_R(theta_p, theta_bar_p, gamma[i, ], nu)
+
+        theta_bar_m <- as.numeric(crossprod(theta_m, tau_i))
+        kappa_bar_m <- sqrt(sum(theta_bar_m^2))
+        corr_minus <- corr_minus +
+          .delta_correction_R(theta_m, theta_bar_m, gamma[i, ], nu)
+      }
+
+      grad_correction[j] <- (corr_plus - corr_minus) / (2 * h)
+    }
+
+    # Subtract because ELBO = LL_first_order - correction - penalty
+    grad_vec <- grad_vec - grad_correction
+  }
 
   -grad_vec
 }
@@ -445,6 +625,9 @@
 #' @param theta_init Initial theta parameters (G x d)
 #' @param nu Order parameter (d/2 - 1)
 #' @param lambda Ridge penalty coefficient
+#' @param delta_order Order of delta approximation (1 or 2)
+#' @param gamma Variational Dirichlet parameters (n x G), required when
+#'   \code{delta_order = 2}
 #' @param maxiter Maximum iterations
 #' @param reltol Relative tolerance
 #' @return Optimized theta matrix (G x d)
@@ -455,6 +638,8 @@
   theta_init,
   nu,
   lambda = 0,
+  delta_order = 1L,
+  gamma = NULL,
   maxiter = 100L,
   reltol = 1e-6
 ) {
@@ -474,6 +659,8 @@
     d = d,
     nu = nu,
     lambda = lambda,
+    delta_order = delta_order,
+    gamma = gamma,
     method = "BFGS",
     control = list(maxit = maxiter, reltol = reltol)
   )
@@ -523,7 +710,7 @@
     ll_term <- sum(theta_bar * x_i) - .lH_R(kappa_bar, nu)
 
     # Second-order correction
-    if (delta_order == 2 && kappa_bar > 1e-10) {
+    if (delta_order == 2) {
       correction <- .delta_correction_R(theta, theta_bar, gamma_i, nu)
       ll_term <- ll_term - correction
     }
@@ -580,7 +767,7 @@
     ll_term <- sum(theta_bar * x_i) - .lH_R(kappa_bar, nu)
 
     # Second-order correction
-    if (delta_order == 2 && kappa_bar > 1e-10) {
+    if (delta_order == 2) {
       correction <- .delta_correction_R(theta, theta_bar, gamma_i, nu)
       ll_term <- ll_term - correction
     }
@@ -601,4 +788,89 @@
   }
 
   elbo
+}
+
+# =============================================================================
+# Kappa Monitoring Utilities
+# =============================================================================
+
+#' Monitor kappa growth across VEM iterations
+#'
+#' @description
+#' Checks whether concentration parameters kappa are growing unboundedly.
+#' Designed to be called at each VEM iteration; accumulates a trace and
+#' warns if kappa exceeds a threshold or shows sustained monotonic growth.
+#'
+#' @param kappa Current concentration parameters (length G)
+#' @param kappa_trace Matrix of previous kappa values (iter x G), or NULL
+#'   on first call
+#' @param iter Current iteration number
+#' @param warn_threshold Scalar; warn if any kappa exceeds this value
+#'   (default: 500)
+#' @param warn_growth Integer; warn if kappa has increased monotonically
+#'   for this many consecutive iterations (default: 20)
+#' @param verbose Logical; print diagnostic messages
+#' @return Updated kappa_trace matrix (iter x G) with the new row appended
+#' @keywords internal
+.kappa_monitor_R <- function(
+  kappa,
+  kappa_trace = NULL,
+  iter = 1L,
+  warn_threshold = 500,
+  warn_growth = 20L,
+  verbose = FALSE
+) {
+  G <- length(kappa)
+
+  # Append current kappa to trace
+  if (is.null(kappa_trace)) {
+    kappa_trace <- matrix(kappa, nrow = 1, ncol = G)
+  } else {
+    kappa_trace <- rbind(kappa_trace, kappa)
+  }
+  colnames(kappa_trace) <- paste0("kappa_", seq_len(G))
+
+  n_iter <- nrow(kappa_trace)
+
+  # Check 1: Absolute threshold
+  if (any(kappa > warn_threshold)) {
+    offending <- which(kappa > warn_threshold)
+    if (verbose) {
+      warning(
+        sprintf(
+          "Iter %d: kappa exceeds threshold (%.0f) for component(s) %s: %s",
+          iter,
+          warn_threshold,
+          paste(offending, collapse = ", "),
+          paste(round(kappa[offending], 1), collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+  }
+
+  # Check 2: Sustained monotonic growth
+  if (n_iter >= warn_growth) {
+    tail_kappa <- kappa_trace[(n_iter - warn_growth + 1):n_iter, , drop = FALSE]
+    for (g in seq_len(G)) {
+      diffs <- diff(tail_kappa[, g])
+      if (all(diffs > 0)) {
+        if (verbose) {
+          warning(
+            sprintf(
+              "Iter %d: kappa_%d has increased monotonically for %d consecutive iterations (%.1f -> %.1f)",
+              iter,
+              g,
+              warn_growth,
+              tail_kappa[1, g],
+              tail_kappa[nrow(tail_kappa), g]
+            ),
+            call. = FALSE
+          )
+        }
+      }
+    }
+  }
+
+  kappa_trace
 }
