@@ -204,7 +204,11 @@ PMvMF <- function(x, G, control = control_PMvMF(), verbose = interactive()) {
         lambda = lambda,
         delta_order = delta_order,
         gamma = gamma,
-        verbose = verbose
+        verbose = verbose,
+        theta_current = theta,
+        # short em-EM runs only rank the starts: cheaper inner settings
+        maxiter = 100L,
+        reltol = 1e-6
       )
 
       # Check for degenerate components
@@ -294,7 +298,10 @@ PMvMF <- function(x, G, control = control_PMvMF(), verbose = interactive()) {
       lambda = lambda,
       delta_order = delta_order,
       gamma = gamma,
-      verbose = verbose
+      verbose = verbose,
+      theta_current = theta,
+      maxiter = control$m_maxiter,
+      reltol = control$m_reltol
     )
 
     # Check for degenerate components
@@ -329,11 +336,17 @@ PMvMF <- function(x, G, control = control_PMvMF(), verbose = interactive()) {
     )
     elbo_trace[iter] <- elbo
 
-    # Check convergence
-    # rel_change <- abs(elbo - elbo_old) / (abs(elbo) + reltol)
-    rel_change <- abs(elbo - elbo_old) / (1 + abs(elbo)) # Chris Fraley: relative change with protection near zero
+    # [patch] Check convergence: signed relative change of the regularized
+    # ELBO (a decrease is reported, never taken as convergence) AND a small
+    # maximal change in the expected memberships tau_bar.
+    rel_change <- (elbo - elbo_old) / (1 + abs(elbo))
+    if (rel_change < -1e-10) {
+      warning(sprintf("Regularized ELBO decreased at iteration %d (%.4g)", iter, elbo - elbo_old))
+    }
+    max_dtau <- if (exists("tau_bar_old", inherits = FALSE)) max(abs(tau_bar - tau_bar_old)) else Inf
+    tau_bar_old <- tau_bar
 
-    if (rel_change < reltol) {
+    if (rel_change >= 0 && rel_change < reltol && max_dtau < control$tau_tol) {
       converged <- TRUE
       if (verbose) {
         cat(sprintf("Converged at iteration %d: ELBO = %.4f\n", iter, elbo))

@@ -229,3 +229,49 @@ compute_elbo_cpp <- function(x, theta, gamma, alpha, nu, delta_order, lambda = 0
     .Call(`_PMvMF_compute_elbo_cpp`, x, theta, gamma, alpha, nu, delta_order, lambda)
 }
 
+#' Exact marginal log-likelihood by Monte Carlo over tau
+#'
+#' Computes log p(x_i | theta, alpha) = log ∫ vMF(x_i; theta(tau)) Dir(tau; alpha) d tau
+#' for each row of x, where theta(tau) = sum_g tau_g theta_g. The integral is
+#' estimated with S draws from the Dirichlet prior and a log-sum-exp
+#' accumulator. It is exact at G = 1 (the Dirichlet is a point mass) but
+#' biased downwards when the posterior of tau is concentrated relative to
+#' the prior (high dimension, large kappa, many components). Kept for
+#' reference and tests; cv_PMvMF scores held-out data with
+#' log_marginal_is_cpp().
+#'
+#' Uses R's RNG (rgamma). The CALLER must sandbox the RNG state if the
+#' ambient stream must be undisturbed (see .log_marginal_scored in cv_PMvMF.R).
+#'
+#' @param x Data matrix (n x d), rows on the unit sphere
+#' @param theta Component canonical parameters (G x d)
+#' @param alpha Dirichlet hyperparameters (length G, all positive)
+#' @param nu Order parameter (d/2 - 1)
+#' @param S Number of Monte Carlo draws (>= 1)
+#' @return NumericVector of length n: per-observation log marginal likelihood
+log_marginal_cpp <- function(x, theta, alpha, nu, S) {
+    .Call(`_PMvMF_log_marginal_cpp`, x, theta, alpha, nu, S)
+}
+
+#' Importance-sampling estimate of the marginal log-likelihood
+#'
+#' log p(x_i | Theta, alpha) = log int vMF(x_i; theta(tau)) Dir(tau; alpha) dtau,
+#' estimated with the proposal Dir(tau; shrink * gamma_i), i.e. the variational
+#' posterior of observation i (E-step at fixed Theta) with its concentration
+#' multiplied by `shrink` (same mean, larger spread). With shrink = 1 the
+#' proposal is the variational posterior itself.
+#' Uses R's RNG: the caller must sandbox the RNG state.
+#'
+#' @param x Data matrix (n x d), rows on the unit sphere
+#' @param theta Component canonical parameters (G x d)
+#' @param alpha Dirichlet hyperparameters (length G, all positive)
+#' @param gamma Variational Dirichlet parameters of the rows of x (n x G)
+#' @param nu Order parameter (d/2 - 1)
+#' @param S Number of importance-sampling draws per observation (>= 1)
+#' @param shrink Multiplier of gamma_i in the proposal (default 0.5)
+#' @return n x 2 matrix: column 1 = log p estimate, column 2 = ESS of the
+#'   importance weights (likelihood x prior / proposal)
+log_marginal_is_cpp <- function(x, theta, alpha, gamma, nu, S, shrink = 0.5) {
+    .Call(`_PMvMF_log_marginal_is_cpp`, x, theta, alpha, gamma, nu, S, shrink)
+}
+

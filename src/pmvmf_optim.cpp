@@ -1,5 +1,6 @@
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
+#include <limits>
 #include <cmath>
 
 using namespace Rcpp;
@@ -67,10 +68,11 @@ double lH_cpp(double kappa, double nu) {
 
   double y_asym = lH_asymptotic_cpp(kappa, nu);
 
-  if (y_asym > 699.5) {
-    // Very large: asymptotic value is accurate; direct evaluation would overflow
-    return y_asym;
-  }
+  // [patch] The former shortcut `if (y_asym > 699.5) return y_asym;` was
+  // removed: every branch below works in log space, so there is no overflow
+  // to avoid, and the asymptotic value is off by ~0.04 nats at kappa = 1500
+  // (p = 512) and inconsistent with A_p_cpp. The asymptotic value is still
+  // used when the scaled Bessel function underflows.
 
   // Note: we no longer shortcut to y_asym when kappa < nu.  The asymptotic
   // series is less accurate than Bessel near kappa ~ nu, and using it here
@@ -80,12 +82,13 @@ double lH_cpp(double kappa, double nu) {
 
   if (y_asym > 349.75) {
     // Intermediate large value: use scaled Bessel with overflow guard
-    double v = y_asym / 2.0;
+    // [patch] computed directly in log space; the former
+    // `v + log(exp(log_0F1_scaled - v))` with v = y_asym / 2 overflows once
+    // log H exceeds ~ 2 * 709 - v (kappa ~ 2500 at p = 512).
     double log_bessel_scaled = std::log(R::bessel_i(kappa, nu, 2));
     if (!std::isfinite(log_bessel_scaled)) return y_asym;
-    double log_0F1_scaled = std::lgamma(nu + 1.0) + nu * std::log(2.0)
-                            - nu * std::log(kappa) + kappa + log_bessel_scaled;
-    return v + std::log(std::exp(log_0F1_scaled - v));
+    return std::lgamma(nu + 1.0) + nu * std::log(2.0)
+           - nu * std::log(kappa) + kappa + log_bessel_scaled;
   }
 
   // Normal range (kappa >= nu, y_asym <= 349.75): direct Bessel evaluation
@@ -216,6 +219,11 @@ double kl_dirichlet_cpp(const arma::vec& gamma, const arma::vec& alpha) {
     kl += std::lgamma(alpha(g)) - std::lgamma(gamma(g));
     kl += (gamma(g) - alpha(g)) * (R::digamma(gamma(g)) - R::digamma(gamma0));
   }
+
+  // KL is non-negative by definition; a negative or non-finite value signals
+  // catastrophic cancellation for huge gamma. Return +Inf so that any
+  // optimizer step landing here is rejected by the Armijo test.
+  if (!std::isfinite(kl) || kl < -1e-8) return std::numeric_limits<double>::infinity();
 
   return kl;
 }
@@ -704,6 +712,13 @@ arma::mat e_step_all_cpp(const arma::mat& x,
       // BFGS search direction: p = -H * grad
       arma::vec p = -H * grad_old;
 
+      // Cap the step in log(gamma) space so that no coordinate moves by more
+      // than max_step per iteration (trust-region safeguard against exploding
+      // BFGS directions in flat regions of the objective).
+      const double max_step = 5.0;
+      double pmax = arma::abs(p).max();
+      if (pmax > max_step) p *= max_step / pmax;
+
       // Armijo line search with backtracking
       double step = 1.0;
       double c1 = 1e-4;
@@ -1168,4 +1183,156 @@ double compute_elbo_cpp(const arma::mat& x,
   }
 
   return elbo;
+}
+
+//' Exact marginal log-likelihood by Monte Carlo over tau
+//'
+//' Computes log p(x_i | theta, alpha) = log ∫ vMF(x_i; theta(tau)) Dir(tau; alpha) d tau
+//' for each row of x, where theta(tau) = sum_g tau_g theta_g. The integral is
+//' estimated with S draws from the Dirichlet prior and a log-sum-exp
+//' accumulator. It is exact at G = 1 (the Dirichlet is a point mass) but
+//' biased downwards when the posterior of tau is concentrated relative to
+//' the prior (high dimension, large kappa, many components). Kept for
+//' reference and tests; cv_PMvMF scores held-out data with
+//' log_marginal_is_cpp().
+//'
+//' Uses R's RNG (rgamma). The CALLER must sandbox the RNG state if the
+//' ambient stream must be undisturbed (see .log_marginal_scored in cv_PMvMF.R).
+//'
+//' @param x Data matrix (n x d), rows on the unit sphere
+//' @param theta Component canonical parameters (G x d)
+//' @param alpha Dirichlet hyperparameters (length G, all positive)
+//' @param nu Order parameter (d/2 - 1)
+//' @param S Number of Monte Carlo draws (>= 1)
+//' @return NumericVector of length n: per-observation log marginal likelihood
+// [[Rcpp::export]]
+arma::vec log_marginal_cpp(const arma::mat& x,
+                           const arma::mat& theta,
+                           const arma::vec& alpha,
+                           double nu,
+                           int S) {
+  int n = x.n_rows;
+  int G = theta.n_rows;
+  int d = theta.n_cols;
+
+  if ((int)alpha.n_elem != G) {
+    Rcpp::stop("log_marginal_cpp: alpha must have length G");
+  }
+  if ((int)x.n_cols != d) {
+    Rcpp::stop("log_marginal_cpp: x and theta have incompatible dimensions");
+  }
+  if (S < 1) {
+    Rcpp::stop("log_marginal_cpp: S must be >= 1");
+  }
+  for (int g = 0; g < G; g++) {
+    if (!(alpha(g) > 0.0)) {
+      Rcpp::stop("log_marginal_cpp: alpha must be strictly positive");
+    }
+  }
+
+  // Dirichlet draws: S x G (gamma draws, row-normalized)
+  arma::mat T(S, G);
+  for (int s = 0; s < S; s++) {
+    double row_sum = 0.0;
+    for (int g = 0; g < G; g++) {
+      T(s, g) = R::rgamma(alpha(g), 1.0);
+      row_sum += T(s, g);
+    }
+    if (!(row_sum > 0.0) || !std::isfinite(row_sum)) {
+      // degenerate draw (gamma underflow): fall back to the simplex centroid
+      for (int g = 0; g < G; g++) T(s, g) = 1.0 / (double)G;
+    } else {
+      for (int g = 0; g < G; g++) T(s, g) /= row_sum;
+    }
+  }
+
+  // Blended canonical parameters theta_s = T * theta (S x d)
+  arma::mat theta_s = T * theta;
+
+  // log H(||theta_s||) for each draw
+  arma::vec lH_s(S);
+  for (int s = 0; s < S; s++) {
+    double kb = std::sqrt(arma::accu(arma::square(theta_s.row(s))));
+    lH_s(s) = lH_cpp(kb, nu);
+  }
+
+  // Per-observation log-sum-exp over draws:
+  // log p(x_i) = log( (1/S) sum_s exp(x_i . theta_s - lH_s) )
+  arma::vec out(n);
+  arma::vec ker(S);
+  for (int i = 0; i < n; i++) {
+    for (int s = 0; s < S; s++) {
+      ker(s) = arma::dot(x.row(i), theta_s.row(s)) - lH_s(s);
+    }
+    double m = ker.max();
+    out(i) = m + std::log(arma::accu(arma::exp(ker - m))) - std::log((double)S);
+  }
+
+  return out;
+}
+
+//' Importance-sampling estimate of the marginal log-likelihood
+//'
+//' log p(x_i | Theta, alpha) = log int vMF(x_i; theta(tau)) Dir(tau; alpha) dtau,
+//' estimated with the proposal Dir(tau; shrink * gamma_i), i.e. the variational
+//' posterior of observation i (E-step at fixed Theta) with its concentration
+//' multiplied by `shrink` (same mean, larger spread). With shrink = 1 the
+//' proposal is the variational posterior itself.
+//' Uses R's RNG: the caller must sandbox the RNG state.
+//'
+//' @param x Data matrix (n x d), rows on the unit sphere
+//' @param theta Component canonical parameters (G x d)
+//' @param alpha Dirichlet hyperparameters (length G, all positive)
+//' @param gamma Variational Dirichlet parameters of the rows of x (n x G)
+//' @param nu Order parameter (d/2 - 1)
+//' @param S Number of importance-sampling draws per observation (>= 1)
+//' @param shrink Multiplier of gamma_i in the proposal (default 0.5)
+//' @return n x 2 matrix: column 1 = log p estimate, column 2 = ESS of the
+//'   importance weights (likelihood x prior / proposal)
+// [[Rcpp::export]]
+arma::mat log_marginal_is_cpp(const arma::mat& x,
+                              const arma::mat& theta,
+                              const arma::vec& alpha,
+                              const arma::mat& gamma,
+                              double nu,
+                              int S,
+                              double shrink = 0.5) {
+  const int n = x.n_rows;
+  const int G = theta.n_rows;
+  if ((int)alpha.n_elem != G || (int)gamma.n_cols != G || (int)gamma.n_rows != n)
+    Rcpp::stop("log_marginal_is_cpp: dimension mismatch");
+  if (S < 1 || !(shrink > 0.0))
+    Rcpp::stop("log_marginal_is_cpp: invalid S or shrink");
+
+  const arma::mat Sg = theta * theta.t();               // Gram matrix theta_g' theta_h
+  double lB_alpha = std::lgamma(arma::accu(alpha));      // log Dir normalizing const
+  for (int g = 0; g < G; g++) lB_alpha -= std::lgamma(alpha(g));
+
+  arma::mat out(n, 2);
+  arma::vec tau(G), lw(S);
+
+  for (int i = 0; i < n; i++) {
+    const arma::vec a = shrink * gamma.row(i).t();     // proposal parameters
+    double lB_a = std::lgamma(arma::accu(a));
+    for (int g = 0; g < G; g++) lB_a -= std::lgamma(a(g));
+    const arma::vec tx = theta * x.row(i).t();          // theta_g' x_i
+
+    for (int s = 0; s < S; s++) {
+      double tot = 0.0;
+      for (int g = 0; g < G; g++) { tau(g) = R::rgamma(a(g), 1.0); tot += tau(g); }
+      double log_ratio = lB_alpha - lB_a;               // log prior - log proposal
+      for (int g = 0; g < G; g++) {
+        tau(g) /= tot;
+        log_ratio += (alpha(g) - a(g)) * std::log(std::max(tau(g), 1e-300));
+      }
+      const double kb = std::sqrt(std::max(arma::as_scalar(tau.t() * Sg * tau), 0.0));
+      lw(s) = arma::dot(tau, tx) - lH_cpp(kb, nu) + log_ratio;
+    }
+    const double m = lw.max();
+    const arma::vec w = arma::exp(lw - m);
+    const double sw = arma::accu(w);
+    out(i, 0) = m + std::log(sw) - std::log((double)S);  // log-sum-exp
+    out(i, 1) = sw * sw / arma::accu(arma::square(w));
+  }
+  return out;
 }

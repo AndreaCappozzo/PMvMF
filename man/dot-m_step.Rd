@@ -13,7 +13,10 @@
   lambda = 0,
   delta_order = 1L,
   gamma = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  theta_current = NULL,
+  maxiter = 500L,
+  reltol = 1e-08
 )
 }
 \arguments{
@@ -35,6 +38,14 @@
 \code{delta_order = 2}}
 
 \item{verbose}{Logical; print warnings if TRUE}
+
+\item{theta_current}{Current component parameters (G x d). If supplied, the
+BFGS starts from it unless the weighted vMF MLE has a better objective, so
+the M-step cannot decrease the regularized ELBO.}
+
+\item{maxiter}{Maximum number of BFGS iterations (default 500)}
+
+\item{reltol}{Relative gradient tolerance of the BFGS (default 1e-8)}
 }
 \value{
 List with mu and kappa, or NULL if degenerate

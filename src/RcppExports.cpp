@@ -224,6 +224,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// log_marginal_cpp
+arma::vec log_marginal_cpp(const arma::mat& x, const arma::mat& theta, const arma::vec& alpha, double nu, int S);
+RcppExport SEXP _PMvMF_log_marginal_cpp(SEXP xSEXP, SEXP thetaSEXP, SEXP alphaSEXP, SEXP nuSEXP, SEXP SSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    Rcpp::traits::input_parameter< int >::type S(SSEXP);
+    rcpp_result_gen = Rcpp::wrap(log_marginal_cpp(x, theta, alpha, nu, S));
+    return rcpp_result_gen;
+END_RCPP
+}
+// log_marginal_is_cpp
+arma::mat log_marginal_is_cpp(const arma::mat& x, const arma::mat& theta, const arma::vec& alpha, const arma::mat& gamma, double nu, int S, double shrink);
+RcppExport SEXP _PMvMF_log_marginal_is_cpp(SEXP xSEXP, SEXP thetaSEXP, SEXP alphaSEXP, SEXP gammaSEXP, SEXP nuSEXP, SEXP SSEXP, SEXP shrinkSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type gamma(gammaSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    Rcpp::traits::input_parameter< int >::type S(SSEXP);
+    Rcpp::traits::input_parameter< double >::type shrink(shrinkSEXP);
+    rcpp_result_gen = Rcpp::wrap(log_marginal_is_cpp(x, theta, alpha, gamma, nu, S, shrink));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_PMvMF_lH_cpp", (DL_FUNC) &_PMvMF_lH_cpp, 2},
@@ -240,6 +272,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_PMvMF_m_step_cpp", (DL_FUNC) &_PMvMF_m_step_cpp, 9},
     {"_PMvMF_compute_expected_loglik_cpp", (DL_FUNC) &_PMvMF_compute_expected_loglik_cpp, 5},
     {"_PMvMF_compute_elbo_cpp", (DL_FUNC) &_PMvMF_compute_elbo_cpp, 7},
+    {"_PMvMF_log_marginal_cpp", (DL_FUNC) &_PMvMF_log_marginal_cpp, 5},
+    {"_PMvMF_log_marginal_is_cpp", (DL_FUNC) &_PMvMF_log_marginal_is_cpp, 7},
     {NULL, NULL, 0}
 };
 

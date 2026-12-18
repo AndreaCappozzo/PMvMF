@@ -8,13 +8,19 @@
 #'
 #' @param maxiter Integer. Maximum number of VEM iterations. Default is 100.
 #' @param reltol Numeric. Relative tolerance for ELBO convergence. The algorithm
-#'   stops when the relative change in the ELBO is smaller than \code{reltol}.
-#'   Default is \code{1e-05}.
+#'   stops when the relative increase of the regularized ELBO,
+#'   \eqn{(L^{(t)} - L^{(t-1)}) / (1 + |L^{(t)}|)}, is non-negative and below \code{reltol}
+#'   \emph{and} the largest change in the expected memberships is below
+#'   \code{tau_tol}. A decrease of the ELBO triggers a warning and is never
+#'   taken as convergence. Default is \code{1e-05}.
 #' @param kappa_method Character. Method for computing the concentration
 #'   parameter kappa. Default is \code{"Newton_Fourier"}. See \code{\link[movMF]{movMF}}
 #'   for available methods.
 #' @param nstart Integer. Number of random starts for the algorithm. The best
 #'   solution (highest ELBO) across all starts is returned. Default is 10.
+#' @param vemiter Integer. Number of short "emEM" iterations run from each
+#'   random start; the best start (by ELBO) then continues up to \code{maxiter}
+#'   full iterations. Default is 10.
 #' @param start Character or matrix. Initialization method for the algorithm:
 #'   \describe{
 #'     \item{\code{"p"}}{Random partition-based initialization (default). Selects
@@ -49,6 +55,17 @@
 #'   expected log-normalizing constant. Use 1 for first-order (plug-in) or 2 for
 
 #'   second-order (with Hessian correction). Default is 2.
+#' @param m_maxiter Integer. Maximum number of BFGS iterations in each M-step
+#'   of the long VEM run. Default is 500. (The short em-EM runs from the
+#'   \code{nstart} random starts use 100.)
+#' @param m_reltol Numeric. Relative gradient tolerance of the M-step BFGS in
+#'   the long VEM run (the M-step stops when the gradient norm is below
+#'   \code{m_reltol * max(1, |objective|)}). Default is \code{1e-8}; looser
+#'   values let the M-step stall near convergence. (The short em-EM runs use
+#'   \code{1e-6}.)
+#' @param tau_tol Numeric. Tolerance on \eqn{\max_{i,g} |\Delta \bar{\tau}_{ig}|}
+#'   between consecutive VEM iterations, used together with \code{reltol} in
+#'   the convergence check. Default is \code{1e-4}.
 #'
 #' @return A list with components corresponding to the control parameters.
 #'
@@ -121,7 +138,10 @@ control_PMvMF <- function(
   gamma_maxiter = 100,
   gamma_reltol = 1e-6,
   delta_order = 2,
-  kappa_method = "Newton_Fourier"
+  kappa_method = "Newton_Fourier",
+  m_maxiter = 500,
+  m_reltol = 1e-8,
+  tau_tol = 1e-4
 ) {
   nstart <- as.numeric(nstart)
   vemiter <- as.numeric(vemiter)
@@ -151,6 +171,9 @@ control_PMvMF <- function(
     gamma_maxiter = gamma_maxiter,
     gamma_reltol = gamma_reltol,
     delta_order = delta_order,
-    kappa_method = kappa_method
+    kappa_method = kappa_method,
+    m_maxiter = m_maxiter,
+    m_reltol = m_reltol,
+    tau_tol = tau_tol
   )
 }

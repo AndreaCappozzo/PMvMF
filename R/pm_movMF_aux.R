@@ -180,6 +180,11 @@
 #' @param gamma Variational Dirichlet parameters (n x G), required when
 #'   \code{delta_order = 2}
 #' @param verbose Logical; print warnings if TRUE
+#' @param theta_current Current component parameters (G x d). If supplied, the
+#'   BFGS starts from it unless the weighted vMF MLE has a better objective, so
+#'   the M-step cannot decrease the regularized ELBO.
+#' @param maxiter Maximum number of BFGS iterations (default 500)
+#' @param reltol Relative gradient tolerance of the BFGS (default 1e-8)
 #' @return List with mu and kappa, or NULL if degenerate
 #' @keywords internal
 .m_step <- function(
@@ -191,7 +196,10 @@
   lambda = 0,
   delta_order = 1L,
   gamma = NULL,
-  verbose = FALSE
+  verbose = FALSE,
+  theta_current = NULL,
+  maxiter = 500L,
+  reltol = 1e-8
 ) {
   G <- ncol(tau_bar)
   nu <- d / 2 - 1
@@ -216,6 +224,22 @@
     stop("gamma must be provided when delta_order = 2")
   }
 
+  gamma_arg <- if (is.null(gamma)) matrix(0, 0L, 0L) else gamma
+
+  # [patch] Warm start: begin BFGS at the current Theta (if supplied) unless
+  # the weighted-MLE point has a better objective. BFGS with Armijo steps never
+  # increases the objective from its starting point, so the M-step can no
+  # longer decrease the regularized ELBO.
+  if (!is.null(theta_current)) {
+    obj <- function(th) {
+      m_step_objective_cpp(
+        as.vector(t(th)), x, tau_bar, G, d, nu, lambda,
+        as.integer(delta_order), gamma_arg
+      )
+    }
+    if (obj(theta_current) <= obj(theta_init)) theta_init <- theta_current
+  }
+
   # C++ BFGS for both orders; the second-order correction and its analytical
   # gradient live in m_step_objective_cpp / m_step_gradient_cpp
   theta_opt <- m_step_cpp(
@@ -225,9 +249,9 @@
     nu = nu,
     lambda = lambda,
     delta_order = as.integer(delta_order),
-    gamma = if (is.null(gamma)) matrix(0, 0L, 0L) else gamma,
-    maxiter = 100L,
-    reltol = 1e-6
+    gamma = gamma_arg,
+    maxiter = as.integer(maxiter),
+    reltol = reltol
   )
 
   # Convert to mu and kappa

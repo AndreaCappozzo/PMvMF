@@ -14,7 +14,10 @@ cv_PMvMF(
   verbose = FALSE,
   use_1se = FALSE,
   parallel = FALSE,
-  ncores = parallel::detectCores() - 1L
+  ncores = parallel::detectCores() - 1L,
+  metric = c("celbo", "marglik"),
+  mc_samples = 10000L,
+  mc_seed = 0L
 )
 }
 \arguments{
@@ -50,18 +53,46 @@ processed in parallel using the \pkg{parallel} package. Default:
 
 \item{ncores}{Integer. Number of cores to use when \code{parallel = TRUE}.
 Default: \code{parallel::detectCores() - 1}.}
+
+\item{metric}{Character. The held-out score used for selection:
+\code{"celbo"} (default) for the held-out conditional ELBO, or
+\code{"marglik"} for the per-observation exact marginal log-likelihood
+\code{log p(x_i | theta, alpha)}, estimated by Monte Carlo integration
+over the membership vector. See Details.}
+
+\item{mc_samples}{Integer. Number of importance-sampling draws per held-out
+observation when \code{metric = "marglik"}. Default: 10000.}
+
+\item{mc_seed}{Integer. Base seed for the Monte Carlo draws (the effective
+seed differs per cell). The draws are sandboxed: the ambient RNG stream
+is restored afterwards, so \code{metric = "marglik"} does not affect the
+reproducibility of fits or of \code{metric = "celbo"} runs. Default: 0.}
 }
 \value{
 A list of class \code{"cv_PMvMF"} with components:
 \item{G_seq}{Integer vector of \eqn{G} values evaluated (sorted).}
 \item{lambda_seq}{The candidate \eqn{\lambda} values (sorted).}
 \item{cv_results}{Data frame with columns \code{G}, \code{lambda},
-\code{mean_celbo}, \code{se_celbo}.}
+\code{mean_celbo}, \code{se_celbo}, \code{mean_marglik},
+\code{se_marglik} (\code{NA} unless \code{metric = "marglik"}),
+\code{mean_score}/\code{se_score} (the active metric used for
+selection; \code{NA} for cells excluded by the failed-fold policy),
+and \code{n_folds_ok} (number of usable folds per cell).}
 \item{celbo_folds}{Data frame with columns \code{G}, \code{lambda},
-\code{fold}, \code{celbo} (long format, one row per fold).}
+\code{fold}, \code{celbo} (long format, one row per fold) and
+\code{marglik} (the per-observation marginal mean per fold; \code{NA}
+unless \code{metric = "marglik"}), and \code{min_ess} (smallest
+importance-sampling effective sample size among the held-out
+observations of the fold; \code{NA} unless \code{metric = "marglik"}).}
+\item{cv_results}{also contains \code{mean_score}/\code{se_score} (the
+active metric used for selection), and \code{mean_marglik}/
+\code{se_marglik} (populated when \code{metric = "marglik"}).}
 \item{G_best}{The \eqn{G} value in the pair maximizing the mean
-held-out cELBO.}
-\item{lambda_best}{The \eqn{\lambda} maximizing the mean held-out cELBO.}
+held-out score (\code{metric}).}
+\item{lambda_best}{The \eqn{\lambda} maximizing the mean held-out
+score (\code{metric}).}
+\item{best_se}{The fold standard error of the mean held-out score at
+the selected \eqn{(G, \lambda)} cell.}
 \item{lambda_1se}{The largest \eqn{\lambda} within one SE of the best
 (within \code{G_best}), favouring stronger regularization.}
 \item{best_fit}{A \code{\link{PMvMF}} object refitted on the full data
@@ -99,6 +130,41 @@ The held-out cELBO for observation \eqn{i} is:
 This quantity is invariant to label permutations of the components by
 construction: the E-step freely re-assigns membership weights, absorbing
 any index permutation. No alignment or matching step is needed.
+
+When \code{metric = "marglik"}, the held-out score is instead the exact
+per-observation marginal log-likelihood
+\deqn{\log p(x_i \mid \Theta, \alpha) = \log \int \mathrm{vMF}(x_i;
+  \textstyle\sum_g \tau_g \theta_g)\, \mathrm{Dir}(\tau \mid \alpha)\, d\tau,}
+estimated by importance sampling with \code{mc_samples} draws per held-out
+observation from the proposal \eqn{\mathrm{Dir}(\hat\gamma_i / 2)}, where
+\eqn{\hat\gamma_i} are the held-out variational parameters returned by
+\code{\link{predict.PMvMF}} (same mean as the variational posterior, larger
+spread). Sampling from the prior \eqn{\mathrm{Dir}(\alpha)} instead is
+severely biased downwards when the posterior of \eqn{\tau_i} is concentrated
+(high dimension, large \eqn{\kappa}, many components), and the bias grows
+with \eqn{G}. The smallest effective sample size of the importance weights
+in each fold cell is reported in \code{celbo_folds$min_ess}. This score is recommended
+for selecting \eqn{G}: the cELBO is a variational bound whose tightness
+degrades with \eqn{G} (it is exact at \eqn{G = 1} but strictly loose for
+\eqn{G \ge 2}), which can bias selection toward smaller \eqn{G}; the
+marginal score has no such \eqn{G}-dependent looseness. Simulation studies
+show it recovers \eqn{G} more accurately than the cELBO in weak-signal
+regimes at negligible extra cost. Note the scales differ: with
+\code{"marglik"} the fold score is the per-observation mean, whereas
+\code{"celbo"} fold scores are totals over held-out observations; scores
+are not comparable across metrics. The cELBO is always computed and
+reported in \code{cv_results} regardless of \code{metric}.
+
+Rows of \code{x} are rescaled to unit norm before fitting and scoring,
+so held-out scores are always computed on normalized data.
+
+\strong{Failed-fold exclusion:} a \eqn{(G, \lambda)} cell in which any
+fold fit failed to converge is excluded from selection
+(\code{mean_score}/\code{se_score} set to \code{NA}) instead of being
+silently averaged over the remaining folds; a warning is issued. The
+partial fold means are kept in \code{mean_celbo}/\code{mean_marglik}
+for diagnostics, and \code{n_folds_ok} records the number of usable
+folds per cell.
 }
 \examples{
 \dontrun{
